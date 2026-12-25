@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bugs Life: Cycle of Souls</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+    <!-- Title Screen Overlay -->
+    <div id="title-overlay" class="overlay active">
+      <div class="title-card">
+        <div class="badge">2-PLAYER CO-OP SIDE-SCROLLER</div>
+        <h1>BUGS LIFE</h1>
+        <p class="subtitle">Cycle of Souls &mdash; 12 Playable Creatures &bull; Click any animal to start there, or play the Full Cycle!</p>
+
+        <div class="species-preview">
+          <div class="species-pill selected" data-act="0">
+            <span class="pill-num">I</span>
+            <strong>Butterfly</strong>
+            <small>Egg &rarr; Monarch</small>
+          </div>
+          <div class="species-pill" data-act="1">
+            <span class="pill-num">II</span>
+            <strong>Honeybee</strong>
+            <small>Brood &rarr; Guardian</small>
+          </div>
+          <div class="species-pill" data-act="2">
+            <span class="pill-num">III</span>
+            <strong>Branch Bug</strong>
+            <small>Seed &rarr; Leaf-Elder</small>
+          </div>
+          <div class="species-pill" data-act="3">
+            <span class="pill-num">IV</span>
+            <strong>Tree Frog</strong>
+            <small>Spawn &rarr; Tree Frog</small>
+          </div>
+          <div class="species-pill" data-act="4">
+            <span class="pill-num">V</span>
+            <strong>Ladybug</strong>
+            <small>Egg &rarr; Seven-Spot</small>
+          </div>
+          <div class="species-pill" data-act="5">
+            <span class="pill-num">VI</span>
+            <strong>Spider</strong>
+            <small>Sac &rarr; Orb-Weaver</small>
+          </div>
+          <div class="species-pill" data-act="6">
+            <span class="pill-num">VII</span>
+            <strong>Mosquito</strong>
+            <small>Raft &rarr; Swamp Ace</small>
+          </div>
+          <div class="species-pill" data-act="7">
+            <span class="pill-num">VIII</span>
+            <strong>Bird</strong>
+            <small>Egg &rarr; Songbird</small>
+          </div>
+          <div class="species-pill" data-act="8">
+            <span class="pill-num">IX</span>
+            <strong>Scorpion</strong>
+            <small>Burrow &rarr; Emperor</small>
+          </div>
+          <div class="species-pill" data-act="9">
+            <span class="pill-num">X</span>
+            <strong>Snail</strong>
+            <small>Pearl &rarr; Dew-Shell</small>
+          </div>
+          <div class="species-pill" data-act="10">
+            <span class="pill-num">XI</span>
+            <strong>Grasshopper</strong>
+            <small>Pod &rarr; Harvest</small>
+          </div>
+          <div class="species-pill" data-act="11">
+            <span class="pill-num">XII</span>
+            <strong>Dragonfly</strong>
+            <small>Reed &rarr; Jewel Ace</small>
+          </div>
+        </div>
+
+        <div class="controller-panel">
+          <div class="pad-status" id="p1-pad-status">
+            <span class="dot p1"></span>
+            <div>
+              <strong>Player 1 (Aqua Soul)</strong>
+              <div class="pad-detail" id="p1-pad-text">Keyboard: WASD + Space + F / G &bull; Or plug in Joystick 1</div>
+            </div>
+          </div>
+          <div class="pad-status" id="p2-pad-status">
+            <span class="dot p2"></span>
+            <div>
+              <strong>Player 2 (Rose Soul)</strong>
+              <div class="pad-detail" id="p2-pad-text">Keyboard: Arrows + Shift / / &bull; Or plug in Joystick 2</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mode-buttons">
+          <button id="btn-start-2p" class="btn primary">Start 2-Player Journey</button>
+          <button id="btn-start-1p" class="btn secondary">Start 1-Player (P2 Can Drop In)</button>
+          <button id="btn-qr-open" class="btn accent-btn">&#128241; Add Phone Joystick (QR)</button>
+        </div>
+
+        <div class="controls-hint">
+          <span><b>Joystick:</b> Stick/D-Pad Move &bull; <b>A</b> Jump/Flap &bull; <b>X/B</b> Bug Action &bull; <b>Y/RB</b> Co-op/Special &bull; <b>Start</b> Pause</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="overlay">
+      <div class="modal-card">
+        <h2>Journey Paused</h2>
+        <p id="pause-info">Take a breath in the meadow.</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn primary">Resume</button>
+          <button id="btn-restart-act" class="btn secondary">Restart Current Bug</button>
+          <button id="btn-toggle-p2" class="btn secondary">Toggle Player 2</button>
+          <button id="btn-toggle-sound" class="btn secondary">Sound: ON</button>
+          <button id="btn-finish-ceremony" class="btn accent-btn hidden">Finish &amp; View Awards Replay</button>
+          <button id="btn-quit-title" class="btn danger">Title Screen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Cycle Complete Animated Ceremony Overlay -->
+    <div id="victory-overlay" class="overlay">
+      <div class="modal-card ceremony-card">
+        <div class="ceremony-header">
+          <div>
+            <span class="badge">GREAT CYCLE COMPLETE</span>
+            <h2>Souls Reborn in the Garden</h2>
+          </div>
+          <p id="victory-subtitle">Your journey across the Cycle of Souls is complete!</p>
+        </div>
+
+        <div class="ceremony-layout">
+          <!-- Left 1/4: Animated One-by-One Stat Award Cards -->
+          <div class="ceremony-left">
+            <div id="victory-stats" class="award-list"></div>
+            <div id="victory-mvp" class="mvp-banner hidden"></div>
+          </div>
+
+          <!-- Right 3/4: Large Cinematic Highlight Scene Replay Theater -->
+          <div class="replay-theater">
+            <div class="replay-header">
+              <span class="rec-dot"></span>
+              <span id="replay-act-tag">HIGHLIGHT REPLAY</span>
+              <span id="replay-caption" class="replay-caption">Reliving your finest moment in the garden...</span>
+            </div>
+            <div class="replay-frame">
+              <canvas id="replay-canvas" width="900" height="540"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions ceremony-actions">
+          <button id="btn-ceremony-next" class="btn secondary">Reveal Next Award &rarr;</button>
+          <button id="btn-new-cycle" class="btn primary hidden">Reincarnate (New Cycle+)</button>
+          <button id="btn-victory-title" class="btn secondary hidden">Return to Title</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone Joystick QR Code Modal -->
+    <div id="qr-overlay" class="overlay">
+      <div class="modal-card qr-modal">
+        <div class="badge">SAME WIFI PHONE JOYSTICK</div>
+        <h2>Scan QR Code on Your Phone</h2>
+        <p class="qr-sub">Scan with your phone camera, or open <b>/pad</b> on any phone on the same WiFi to auto-connect! Room Code: <strong id="qr-room-code" style="color:#ffe066;letter-spacing:2px">----</strong></p>
+
+        <div class="qr-slot-tabs">
+          <button class="chip active" data-qr-slot="auto">Auto Slot (Next Free)</button>
+          <button class="chip" data-qr-slot="0">Player 1 (Aqua)</button>
+          <button class="chip" data-qr-slot="1">Player 2 (Rose)</button>
+        </div>
+
+        <div class="qr-box">
+          <img id="qr-image" alt="Scan QR code for Phone Joystick" />
+        </div>
+
+        <div id="qr-url-text" class="qr-url">Loading WiFi address...</div>
+
+        <div class="qr-live-slots">
+          <div class="qr-slot-pill" id="qr-slot-0">
+            <span class="dot p1"></span>
+            <span id="qr-slot-0-text">P1: Waiting for phone...</span>
+          </div>
+          <div class="qr-slot-pill" id="qr-slot-1">
+            <span class="dot p2"></span>
+            <span id="qr-slot-1-text">P2: Waiting for phone...</span>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-qr-close" class="btn primary">Done — Back to Home</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

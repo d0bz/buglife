@@ -1,0 +1,10 @@
+{
+  "name": "bugs-life-cycle-of-souls",
+  "version": "1.0.0",
+  "description": "A 2-player side-scrolling bug life-cycle & reincarnation platformer with dual joystick support.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  }
+}

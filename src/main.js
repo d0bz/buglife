@@ -1,0 +1,966 @@
+import { ACTS, CANVAS_W, CANVAS_H } from './config.js';
+import { InputManager } from './input.js';
+import { SoundEngine } from './audio.js';
+import { ParticleSystem } from './particles.js';
+import { buildLevel } from './levels.js';
+import { updateEnemies } from './enemies.js';
+import { Player } from './player.js';
+import { Renderer } from './renderer.js';
+import { DifficultyManager } from './difficulty.js';
+import { ReplayRecorder, ReplayPlayer } from './replay.js';
+
+const canvas = document.getElementById('game-canvas');
+const renderer = new Renderer(canvas);
+const input = new InputManager();
+const sound = new SoundEngine();
+const particles = new ParticleSystem();
+const difficulty = new DifficultyManager();
+const replayRecorder = new ReplayRecorder(canvas);
+const replayCanvas = document.getElementById('replay-canvas');
+const replayPlayer = new ReplayPlayer(replayCanvas);
+sound.onRumble = (slot, pattern) => input.rumble(slot, pattern);
+sound.onHighlight = (cat, pIdx, actTitle, caption, force) =>
+  replayRecorder.markHighlight(cat, pIdx, actTitle, caption, force, state.players, state.camera);
+
+// UI Elements
+const titleOverlay = document.getElementById('title-overlay');
+const pauseOverlay = document.getElementById('pause-overlay');
+const victoryOverlay = document.getElementById('victory-overlay');
+const replayActTag = document.getElementById('replay-act-tag');
+const replayCaption = document.getElementById('replay-caption');
+const victoryMvp = document.getElementById('victory-mvp');
+const btnCeremonyNext = document.getElementById('btn-ceremony-next');
+const btnNewCycle = document.getElementById('btn-new-cycle');
+const btnVictoryTitle = document.getElementById('btn-victory-title');
+const qrOverlay = document.getElementById('qr-overlay');
+const qrImage = document.getElementById('qr-image');
+const qrUrlText = document.getElementById('qr-url-text');
+const qrRoomCodeEl = document.getElementById('qr-room-code');
+const qrSlot0 = document.getElementById('qr-slot-0');
+const qrSlot1 = document.getElementById('qr-slot-1');
+const qrSlot0Text = document.getElementById('qr-slot-0-text');
+const qrSlot1Text = document.getElementById('qr-slot-1-text');
+const p1PadBox = document.getElementById('p1-pad-status');
+const p2PadBox = document.getElementById('p2-pad-status');
+const p1PadText = document.getElementById('p1-pad-text');
+const p2PadText = document.getElementById('p2-pad-text');
+const victoryStats = document.getElementById('victory-stats');
+const victorySubtitle = document.getElementById('victory-subtitle');
+const btnToggleSound = document.getElementById('btn-toggle-sound');
+const btnFinishCeremony = document.getElementById('btn-finish-ceremony');
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+function computeLevelPossiblePoints(level, activePlayerCount) {
+  const flowerPts = (level.flowers?.length || 0) * 3;
+  const foodPts = (level.foods || []).filter((f) => f.kind !== 'heart').length * 1;
+  const enemyPts = (level.enemies || []).reduce((sum, e) => sum + (e.isBoss ? 8 : 4), 0);
+  const evoPts = Math.max(1, (level.act.phases.length - 1)) * 3 * Math.max(1, activePlayerCount);
+  return Math.max(1, flowerPts + foodPts + enemyPts + evoPts);
+}
+
+const state = {
+  mode: 'TITLE', // 'TITLE' | 'PLAYING' | 'SOUL_TRANSFER' | 'PAUSED' | 'VICTORY'
+  actIndex: 0,
+  startActChoice: 0,
+  actsCompleted: 0,
+  completedSnapshots: [null, null],
+  levelHistory: [],
+  actStartScores: [0, 0],
+  levelMaxPoints: 50,
+  level: buildLevel(0),
+  players: [new Player(0), new Player(1)],
+  particles,
+  difficulty,
+  camera: { x: 0, y: 0 },
+  screenBlocked: false,
+  time: 0,
+  runElapsed: 0,
+  cycleCount: 1,
+  soulTransfer: null,
+};
+
+function startJourney(twoPlayers, startAct = state.startActChoice) {
+  sound.unlock();
+  state.actIndex = startAct;
+  state.actsCompleted = 0;
+  state.completedSnapshots = [null, null];
+  state.levelHistory = [];
+  state.actStartScores = [0, 0];
+  state.runElapsed = 0;
+  difficulty.reset(startAct);
+  replayRecorder.reset();
+  state.players = [new Player(0), new Player(1)];
+  state.players[0].active = true;
+  state.players[1].active = twoPlayers;
+  loadAct(state.actIndex);
+  setMode('PLAYING');
+}
+
+function loadAct(actIndex, prebuiltLevel = null) {
+  state.actIndex = actIndex;
+  state.level = prebuiltLevel || buildLevel(actIndex, difficulty);
+  state.screenBlocked = false;
+  particles.clear();
+  const spawn = state.level.spawn;
+  const activeCount = state.players.filter((p) => p.active).length || 1;
+  state.actStartScores = [state.players[0].totalScore, state.players[1].totalScore];
+  state.levelMaxPoints = computeLevelPossiblePoints(state.level, activeCount);
+  for (const p of state.players) {
+    p.resetForAct(state.level.act, spawn.x, spawn.y);
+    if (p.active) {
+      p.setBanner(`${state.level.act.title} — ${p.phase.prompt}`, 5.0);
+    }
+  }
+  state.camera.x = 0;
+  state.camera.y = 0;
+}
+
+function setMode(newMode) {
+  state.mode = newMode;
+  titleOverlay.classList.toggle('active', newMode === 'TITLE');
+  pauseOverlay.classList.toggle('active', newMode === 'PAUSED');
+  victoryOverlay.classList.toggle('active', newMode === 'VICTORY');
+  // Only show "Finish & View Awards" once at least 1 bug life has actually been finished!
+  if (btnFinishCeremony) {
+    const canFinish = state.actsCompleted >= 1;
+    btnFinishCeremony.classList.toggle('hidden', !canFinish);
+    if (canFinish) {
+      btnFinishCeremony.textContent = `Finish & View Awards (${state.actsCompleted} ${state.actsCompleted === 1 ? 'Life' : 'Lives'})`;
+    }
+  }
+  if (newMode === 'PLAYING' && document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
+}
+
+function triggerSoulTransfer() {
+  sound.playSoulAscend();
+  difficulty.onActComplete();
+  state.actsCompleted++;
+  replayRecorder.commitCompletedAct();
+  for (const p of state.players) {
+    if (p.active) p.stats.reincarnations++;
+  }
+  // Snapshot stats strictly from completed acts so unfinished mid-act progress isn't mixed in!
+  state.completedSnapshots = state.players.map((p) => ({
+    active: p.active,
+    index: p.index,
+    palette: p.palette,
+    foodsEaten: p.stats.foodsEaten,
+    flowersBloomed: p.stats.flowersBloomed,
+    enemiesDefeated: p.stats.enemiesDefeated,
+    revives: p.stats.revives,
+    evolutions: p.stats.evolutions,
+    totalScore: p.totalScore,
+    bestActIndex: p.bestActIndex,
+  }));
+
+  // Capture each player's exact screen location where they finished!
+  const startPos = state.players.map((p) => ({
+    x: Math.max(40, Math.min(CANVAS_W - 40, p.cx - state.camera.x)),
+    y: Math.max(60, Math.min(CANVAS_H - 60, p.cy - state.camera.y)),
+  }));
+
+  // Departure burst at each player's actual location
+  state.players.forEach((p) => {
+    if (!p.active) return;
+    particles.emit(p.cx, p.cy, 24, {
+      colors: [p.palette.soulPrimary, p.palette.soulGlow, '#ffffff'],
+      speedMax: 180,
+      gravity: -60,
+      glow: true,
+    });
+  });
+
+  // Compute this level's score breakdown & >90% mastery award!
+  const p1ActPts = Math.max(0, state.players[0].totalScore - state.actStartScores[0]);
+  const p2ActPts = state.players[1].active
+    ? Math.max(0, state.players[1].totalScore - state.actStartScores[1])
+    : 0;
+  const teamActPts = p1ActPts + p2ActPts;
+  const actPct = Math.min(100, Math.round((teamActPts / Math.max(1, state.levelMaxPoints)) * 100));
+  const masteryAward = actPct >= 90;
+
+  if (masteryAward) {
+    setTimeout(() => sound.playEvolve(), 500);
+  }
+
+  state.levelHistory.push({
+    actIndex: state.actIndex,
+    roman: ROMAN[state.actIndex] || String(state.actIndex + 1),
+    label: state.level.act.id,
+    p1Score: p1ActPts,
+    p2Score: p2ActPts,
+    p1Total: state.players[0].totalScore,
+    p2Total: state.players[1].totalScore,
+    pct: actPct,
+    mastery: masteryAward,
+  });
+
+  const nextAct = state.actIndex + 1;
+  if (nextAct >= ACTS.length) {
+    // Final ascension into Victory screen (slower, serene glide!)
+    const endPos = state.players.map((_, idx) => ({
+      x: CANVAS_W / 2 + (idx === 0 ? -48 : 48),
+      y: 295,
+    }));
+    state.soulTransfer = {
+      elapsed: 0,
+      duration: 7.4,
+      nextAct: null,
+      nextLevel: null,
+      switchedLevel: false,
+      landedBurst: false,
+      startPos,
+      endPos,
+      actPct,
+      masteryAward,
+      twoPlayers: state.players[1].active,
+      history: [...state.levelHistory],
+      headline: 'The Jewel Dragonfly Soars Into Rainbow Light...',
+      subline: 'Your souls ascend in harmony — completing all 12 lives in the Great Cycle!',
+    };
+  } else {
+    const nextLevel = buildLevel(nextAct, difficulty);
+    const nextPh = nextLevel.act.phases[0];
+    // Destination is each player's EXACT spawn egg location in the new world (camera at x=0)!
+    const endPos = state.players.map((_, idx) => ({
+      x: nextLevel.spawn.x + idx * 48 + nextPh.w / 2,
+      y: nextLevel.spawn.y - nextPh.h / 2,
+    }));
+
+    const messages = [
+      {
+        headline: 'The Butterfly Fades in Golden Light...',
+        subline: 'Your souls drift gently across the meadow into the Warm Honeycomb Nursery.',
+      },
+      {
+        headline: 'The Elder Bee Rests as Sunset Falls...',
+        subline: 'Your souls soar into the Twilight Redwood Forest to awaken as Branch Insects.',
+      },
+      {
+        headline: 'The Canopy Elder Sheds Its Leafy Shell...',
+        subline: 'Your souls ripple down to the Lotus Pond to awaken as Tree Frogs!',
+      },
+      {
+        headline: 'The Tree Frog Sings Its Final Twilight Song...',
+        subline: 'Your souls drift onto sunlit petals to awaken as Seven-Spot Ladybugs!',
+      },
+      {
+        headline: 'The Ladybug Folds Its Spotted Wings...',
+        subline: 'Your souls climb silver moonbeams to awaken as Orb-Weaver Spiders!',
+      },
+      {
+        headline: 'The Orb-Weaver Rests in Silver Silk...',
+        subline: 'Your souls glide over the misty lantern swamp to awaken as Mosquitoes!',
+      },
+      {
+        headline: 'The Swamp Mosquito Vanishes in Mist...',
+        subline: 'Your souls rise into alpine dawn clouds to awaken as Golden Songbirds!',
+      },
+      {
+        headline: 'The Songbird Sings Its Farewell Note...',
+        subline: 'Your souls sweep down across amber canyon dunes to awaken as Desert Scorpions!',
+      },
+      {
+        headline: 'The Emperor Scorpion Rests Beneath the Stars...',
+        subline: 'Your souls drift into a rain-kissed moss garden to awaken as Dew-Shell Snails!',
+      },
+      {
+        headline: 'The Crystal Snail Shimmers in Gentle Rain...',
+        subline: 'Your souls spring into golden harvest fields to awaken as Grasshoppers!',
+      },
+      {
+        headline: 'The Harvest Grasshopper Leaps Into Mist...',
+        subline: 'Your souls shimmer over crystal waterfalls to awaken as Jewel Dragonflies!',
+      },
+    ];
+    const msg = messages[state.actIndex] || messages[0];
+    state.soulTransfer = {
+      elapsed: 0,
+      duration: 7.8,
+      nextAct,
+      nextLevel,
+      switchedLevel: false,
+      landedBurst: false,
+      startPos,
+      endPos,
+      actPct,
+      masteryAward,
+      twoPlayers: state.players[1].active,
+      history: [...state.levelHistory],
+      headline: msg.headline,
+      subline: msg.subline,
+    };
+  }
+  setMode('SOUL_TRANSFER');
+}
+
+let ceremonyState = null;
+
+function selectCeremonyReplay(awardIdx) {
+  if (!ceremonyState) return;
+  const award = ceremonyState.awards[awardIdx];
+  if (!award) return;
+
+  ceremonyState.showingChampion = false;
+  victoryMvp.classList.remove('active-replay');
+  document.querySelectorAll('.award-card').forEach((el, i) => {
+    el.classList.toggle('active-replay', i === awardIdx);
+  });
+
+  const clip = replayRecorder.getClip(award.category, award.winnerIdx);
+  replayPlayer.setClip(clip);
+  if (clip) {
+    replayActTag.textContent = `SLOW-MO REPLAY • ${clip.actTitle.toUpperCase()}`;
+    replayCaption.textContent = clip.caption;
+  } else {
+    replayActTag.textContent = `HIGHLIGHT • ${award.label.toUpperCase()}`;
+    replayCaption.textContent = 'Every soul left its mark on the garden!';
+  }
+}
+
+let lastVictoryDanceIdx = -1;
+
+function pickFreshVictoryDance() {
+  const list = Renderer.VICTORY_DANCES;
+  let idx = Math.floor(Math.random() * list.length);
+  if (idx === lastVictoryDanceIdx) {
+    idx = (idx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+  }
+  lastVictoryDanceIdx = idx;
+  return list[idx];
+}
+
+function cycleChampionDance() {
+  if (!ceremonyState || !ceremonyState.showingChampion) return;
+  const list = Renderer.VICTORY_DANCES;
+  const curIdx = list.findIndex((d) => d.id === ceremonyState.championInfo.dance.id);
+  const nextIdx = (curIdx + 1) % list.length;
+  lastVictoryDanceIdx = nextIdx;
+  ceremonyState.championInfo.dance = list[nextIdx];
+  sound.playCheer();
+  replayActTag.textContent = `VICTORY JIG • ${list[nextIdx].name.toUpperCase()}`;
+}
+
+function showChampionShowcase() {
+  if (!ceremonyState) return;
+  ceremonyState.showingChampion = true;
+  document.querySelectorAll('.award-card').forEach((el) => el.classList.remove('active-replay'));
+  victoryMvp.classList.add('active-replay');
+  replayActTag.textContent = `VICTORY JIG • ${ceremonyState.championInfo.dance.name.toUpperCase()}`;
+  replayCaption.textContent = 'Click stage (or press Jump) for an Encore Dance! Click any award to re-watch.';
+}
+
+function revealNextCeremonyAward() {
+  if (!ceremonyState) return;
+  const idx = ceremonyState.revealedCount;
+  if (idx >= ceremonyState.awards.length) return;
+
+  const award = ceremonyState.awards[idx];
+  const card = document.querySelector(`.award-card[data-award-idx="${idx}"]`);
+  if (card) {
+    card.classList.add('revealed');
+    // Animate bars & count-up numbers smoothly!
+    const maxVal = Math.max(1, award.v1, award.v2);
+    card.querySelectorAll('.compare-row').forEach((row) => {
+      const pIdx = Number(row.dataset.p);
+      const targetVal = pIdx === 0 ? award.v1 : award.v2;
+      const bar = row.querySelector('.compare-bar-fill');
+      const valEl = row.querySelector('.compare-val');
+      requestAnimationFrame(() => {
+        bar.style.width = `${Math.round((targetVal / maxVal) * 100)}%`;
+      });
+      const startTs = performance.now();
+      const dur = 680;
+      const stepNum = (now) => {
+        const u = Math.min(1, (now - startTs) / dur);
+        const eased = 1 - Math.pow(1 - u, 3);
+        valEl.textContent = String(Math.round(targetVal * eased));
+        if (u < 1) requestAnimationFrame(stepNum);
+      };
+      requestAnimationFrame(stepNum);
+    });
+
+    setTimeout(() => {
+      const pill = card.querySelector('.winner-pill');
+      if (pill) pill.classList.add('pop');
+    }, 480);
+  }
+
+  sound.playCollect(idx + 2);
+  selectCeremonyReplay(idx);
+  ceremonyState.revealedCount++;
+  ceremonyState.autoTimer = 3.4;
+
+  // After all 5 awards are revealed, unveil the animated Champion Bug Spotlight!
+  if (ceremonyState.revealedCount >= ceremonyState.awards.length) {
+    ceremonyState.championDelay = 2.8;
+    setTimeout(() => {
+      sound.playEvolve();
+      victoryMvp.textContent = ceremonyState.mvpText;
+      victoryMvp.classList.remove('hidden');
+      btnCeremonyNext.classList.add('hidden');
+      btnNewCycle.classList.remove('hidden');
+      btnVictoryTitle.classList.remove('hidden');
+    }, 650);
+  }
+}
+
+function showVictory() {
+  if (state.actsCompleted < 1) return;
+  const mins = Math.floor(state.runElapsed / 60);
+  const secs = Math.floor(state.runElapsed % 60).toString().padStart(2, '0');
+  const lifeWord = state.actsCompleted === 1 ? 'Life' : 'Lives';
+  victorySubtitle.textContent = `${state.actsCompleted} ${lifeWord} Completed in ${mins}m ${secs}s — Click any award to re-watch in slow-mo!`;
+
+  const s1Snap = state.completedSnapshots[0];
+  const s2Snap = state.completedSnapshots[1];
+  const p1 = s1Snap || state.players[0];
+  const p2 = s2Snap || state.players[1];
+  const twoP = Boolean(p2.active);
+
+  const allAwards = [
+    { category: 'pollinate', icon: '🌸', label: 'Flowers Pollinated (×3)', v1: p1.flowersBloomed ?? p1.stats.flowersBloomed, v2: p2.flowersBloomed ?? p2.stats.flowersBloomed },
+    { category: 'food', icon: '🍓', label: 'Treats & Nectar (×1)', v1: p1.foodsEaten ?? p1.stats.foodsEaten, v2: p2.foodsEaten ?? p2.stats.foodsEaten },
+    { category: 'combat', icon: '⚡', label: 'Predators Repelled (×4)', v1: p1.enemiesDefeated ?? p1.stats.enemiesDefeated, v2: p2.enemiesDefeated ?? p2.stats.enemiesDefeated },
+    { category: 'evolve', icon: '✨', label: 'Life Evolutions (×3)', v1: p1.evolutions ?? p1.stats.evolutions, v2: p2.evolutions ?? p2.stats.evolutions },
+    { category: 'revive', icon: '💫', label: 'Soul Revives (×5)', v1: p1.revives ?? p1.stats.revives, v2: p2.revives ?? p2.stats.revives },
+  ];
+
+  // Show ONLY award categories that actually have results from completed games!
+  const nonEmpty = allAwards.filter((a) => a.v1 > 0 || (twoP && a.v2 > 0));
+  const rawAwards = nonEmpty.length > 0 ? nonEmpty : allAwards.slice(0, 1);
+
+  const awards = rawAwards.map((a) => {
+    let winnerIdx = 0;
+    let winnerLabel = `${a.v1} Total`;
+    let winnerClass = 'p1';
+    if (twoP) {
+      if (a.v1 > a.v2) {
+        winnerIdx = 0;
+        winnerLabel = `👑 Aqua +${a.v1 - a.v2} More!`;
+        winnerClass = 'p1';
+      } else if (a.v2 > a.v1) {
+        winnerIdx = 1;
+        winnerLabel = `👑 Rose +${a.v2 - a.v1} More!`;
+        winnerClass = 'p2';
+      } else {
+        winnerIdx = 0;
+        winnerLabel = '🤝 Tied in Harmony!';
+        winnerClass = '';
+      }
+    }
+    return { ...a, winnerIdx, winnerLabel, winnerClass };
+  });
+
+  // Transparent Weighted Total Soul Score Calculation from completed acts ONLY!
+  const s1 = p1.totalScore;
+  const s2 = twoP ? p2.totalScore : -1;
+  const bestAct1 = ACTS[p1.bestActIndex] || ACTS[state.actIndex];
+  const bestAct2 = ACTS[p2.bestActIndex] || ACTS[state.actIndex];
+
+  let winners;
+  let headline;
+  let mvpText;
+  if (!twoP) {
+    winners = [{ player: state.players[0], bestAct: bestAct1, score: s1 }];
+    headline = 'SOLO CYCLE CHAMPION!';
+    mvpText = `🏆 Aqua Soul • ${s1} Soul Pts (Click for Stage)`;
+  } else if (s1 > s2) {
+    winners = [{ player: state.players[0], bestAct: bestAct1, score: s1 }];
+    headline = 'CYCLE CHAMPION: AQUA (PLAYER 1)!';
+    mvpText = `🏆 Champion: Aqua (${s1} vs ${s2} pts) — View Bug`;
+  } else if (s2 > s1) {
+    winners = [{ player: state.players[1], bestAct: bestAct2, score: s2 }];
+    headline = 'CYCLE CHAMPION: ROSE (PLAYER 2)!';
+    mvpText = `🏆 Champion: Rose (${s2} vs ${s1} pts) — View Bug`;
+  } else {
+    winners = [
+      { player: state.players[0], bestAct: bestAct1, score: s1 },
+      { player: state.players[1], bestAct: bestAct2, score: s2 },
+    ];
+    headline = 'PERFECT HARMONY TIE!';
+    mvpText = `🌟 Tied Champions (${s1} pts each) — View Bugs`;
+  }
+
+  const championInfo = {
+    winners,
+    dance: pickFreshVictoryDance(),
+    headline,
+    scoreLine: twoP
+      ? `Total Soul Score: Aqua ${s1} pts  vs  Rose ${s2} pts`
+      : `Total Soul Score: ${s1} pts`,
+    formulaLine: 'Score = Flowers×3 + Treats×1 + Predators×4 + Evolutions×3 + Revives×5',
+  };
+
+  victoryStats.innerHTML = awards
+    .map(
+      (a, idx) => `
+      <div class="award-card" data-award-idx="${idx}">
+        <div class="award-top">
+          <span class="award-title">${a.icon} ${a.label}</span>
+          <span class="winner-pill ${a.winnerClass}">${a.winnerLabel}</span>
+        </div>
+        <div class="compare-rows">
+          <div class="compare-row" data-p="0">
+            <span style="color:#62f5ff;font-weight:700">Aqua (P1)</span>
+            <div class="compare-bar-bg"><div class="compare-bar-fill p1"></div></div>
+            <span class="compare-val">0</span>
+          </div>
+          ${
+            twoP
+              ? `<div class="compare-row" data-p="1">
+                   <span style="color:#ff77c8;font-weight:700">Rose (P2)</span>
+                   <div class="compare-bar-bg"><div class="compare-bar-fill p2"></div></div>
+                   <span class="compare-val">0</span>
+                 </div>`
+              : ''
+          }
+        </div>
+      </div>`
+    )
+    .join('');
+
+  victoryStats.querySelectorAll('.award-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      if (!card.classList.contains('revealed')) return;
+      selectCeremonyReplay(Number(card.dataset.awardIdx));
+    });
+  });
+
+  victoryMvp.classList.add('hidden');
+  victoryMvp.classList.remove('active-replay');
+  btnCeremonyNext.classList.remove('hidden');
+  btnNewCycle.classList.add('hidden');
+  btnVictoryTitle.classList.add('hidden');
+
+  ceremonyState = {
+    awards,
+    mvpText,
+    championInfo,
+    revealedCount: 0,
+    autoTimer: 0.45,
+    championDelay: -1,
+    showingChampion: false,
+  };
+
+  setMode('VICTORY');
+}
+
+function updateEnvironmentHazards(dt) {
+  const level = state.level;
+
+  const hazMult = difficulty.hazardIntervalMult;
+
+  // Act 3 Canopy Wind Gusts
+  if (level.wind.active) {
+    level.wind.timer -= dt;
+    if (level.wind.timer <= 1.6 && level.wind.timer > 0 && level.wind.strength === 0) {
+      level.wind.warning = level.wind.timer;
+    } else if (level.wind.timer <= 0 && level.wind.strength === 0) {
+      level.wind.warning = 0;
+      level.wind.strength = -420 * difficulty.enemySpeedMult; // Pushes left unless frozen as a stick!
+      level.wind.timer = 2.4;
+      sound.playGust();
+    } else if (level.wind.timer <= 0 && level.wind.strength !== 0) {
+      level.wind.strength = 0;
+      level.wind.timer = 7.5 * hazMult;
+    }
+  }
+
+  // Act 3 Night Owl Gaze Spotlight
+  if (level.owl.active) {
+    const owl = level.owl;
+    const leadX = Math.max(...state.players.filter((p) => p.active).map((p) => p.cx), 200);
+
+    // Only patrol once players leave the starting moss area
+    if (leadX > 1050) {
+      owl.timer -= dt;
+      if (owl.state === 'idle' && owl.timer <= 0) {
+        owl.state = 'warning';
+        owl.timer = 1.8 * Math.max(0.85, hazMult * 0.9);
+        owl.scanX = Math.max(state.camera.x + 120, Math.min(state.camera.x + CANVAS_W - 120, leadX + 180));
+        sound.playOwlWarning();
+      } else if (owl.state === 'warning' && owl.timer <= 0) {
+        owl.state = 'scanning';
+        owl.timer = 3.2;
+        owl.scanDir = -1;
+      } else if (owl.state === 'scanning') {
+        owl.scanX += owl.scanDir * 170 * difficulty.enemySpeedMult * dt;
+        if (owl.scanX < state.camera.x + 100) owl.scanDir = 1;
+        if (owl.scanX > state.camera.x + CANVAS_W - 100) owl.scanDir = -1;
+
+        // Check if any moving (non-camouflaged) player is inside the Owl's gaze!
+        for (const p of state.players) {
+          if (!p.active || p.isSoul || p.camouflaged) continue;
+          if (Math.abs(p.cx - owl.scanX) < owl.beamW * 0.44) {
+            p.takeDamage(1, -p.facing, particles, sound, difficulty);
+            particles.addText(p.cx, p.y - 18, 'SPOTTED! HOLD ACTION!', '#ff6b6b', 1.0);
+          }
+        }
+
+        if (owl.timer <= 0) {
+          owl.state = 'idle';
+          owl.timer = 8.5 * hazMult;
+        }
+      }
+    }
+  }
+}
+
+function updatePlaying(dt) {
+  state.runElapsed += dt;
+  difficulty.update(dt);
+  const level = state.level;
+  const [p1, p2] = state.players;
+
+  // Drop-in Player 2 anytime!
+  if (!p2.active && input.p2ActivityDetected) {
+    p2.active = true;
+    p2.resetForAct(level.act, p1.x - 20, p1.y);
+    p2.evolveTo(p1.phaseIndex, particles, sound, true);
+    p2.setBanner('Player 2 Soul Joined the Journey!', 3.2);
+    sound.playRevive();
+    particles.emit(p2.cx, p2.cy, 20, { colors: ['#ff77c8', '#ffffff'], glow: true });
+  }
+
+  // Pause check
+  if (input.getPlayer(0).pausePressed || input.getPlayer(1).pausePressed) {
+    setMode('PAUSED');
+    return;
+  }
+
+  // Update both players
+  p1.update(dt, input.getPlayer(0), level, p2, particles, sound, difficulty);
+  p2.update(dt, input.getPlayer(1), level, p1, particles, sound, difficulty);
+
+  // If ALL active players became Soul Orbs -> respawn together at latest checkpoint & ease difficulty smoothly!
+  const activePlayers = state.players.filter((p) => p.active);
+  if (activePlayers.length > 0 && activePlayers.every((p) => p.isSoul)) {
+    difficulty.onPlayerDeath(true);
+    const activatedCps = level.checkpoints.filter((cp) => cp.activated);
+    const respawn = activatedCps.length > 0
+      ? activatedCps[activatedCps.length - 1]
+      : { x: level.spawn.x, y: level.groundY };
+    activePlayers.forEach((p, idx) => {
+      p.revive(respawn.x + idx * 45, respawn.y, particles, sound, null);
+    });
+    particles.addText(respawn.x, respawn.y - 95, 'SOULS RETURNED TO CHECKPOINT', '#62f5ff', 1.05);
+  }
+
+  // Co-op Screen-Blocking Camera Tether:
+  // Never push or kill the trailing player off-screen! Block the faster player at the right screen edge until partner catches up.
+  const living = activePlayers.filter((p) => !p.isSoul);
+  const targets = living.length > 0 ? living : activePlayers;
+  const minX = Math.min(...targets.map((p) => p.x));
+  const maxX = Math.max(...targets.map((p) => p.x + p.w));
+  const midX = (minX + maxX) * 0.5;
+
+  let desiredCamX = midX - CANVAS_W * 0.45;
+  // Never scroll past the slower player (keep generous left margin so they are never crushed or pushed off!)
+  if (living.length > 1) {
+    const maxSafeCamForTrailer = minX - 90;
+    desiredCamX = Math.min(desiredCamX, maxSafeCamForTrailer);
+  }
+  const targetCamX = Math.max(0, Math.min(level.length - CANVAS_W, desiredCamX));
+  state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 7.0);
+
+  // Block leading/trailing living players cleanly within the active screen bounds!
+  state.screenBlocked = false;
+  if (living.length > 1) {
+    const leftBound = state.camera.x + 18;
+    const rightBound = state.camera.x + CANVAS_W - 28;
+    for (const p of living) {
+      if (p.x < leftBound) {
+        p.x = leftBound;
+        if (p.vx < 0) p.vx = 0;
+      }
+      if (p.x + p.w > rightBound) {
+        p.x = rightBound - p.w;
+        if (p.vx > 0) p.vx = 0;
+        if (maxX - minX > CANVAS_W - 220) {
+          state.screenBlocked = true;
+        }
+      }
+    }
+  }
+
+  // Update enemies & act-specific hazards (with fluent adaptive difficulty)
+  updateEnemies(level, state.players, dt, particles, sound, difficulty);
+  updateEnvironmentHazards(dt);
+  particles.update(dt);
+
+  // Check Goal reached: BOTH active players must arrive at the finish to finalize!
+  const bossBlocking = level.boss && level.boss.alive;
+  const g = level.goal;
+  g.arrivedCount = 0;
+  g.requiredCount = activePlayers.length;
+  g.waitingFor = [];
+
+  if (!bossBlocking && !g.reached && activePlayers.length > 0) {
+    const isAtGoal = (p) =>
+      p.x + p.w > g.x - 40 &&
+      p.x < g.x + g.w + 40 &&
+      p.y + p.h > g.y - 40 &&
+      p.y < g.y + g.h + 25;
+
+    const arrived = activePlayers.filter((p) => !p.isSoul && isAtGoal(p));
+    g.arrivedCount = arrived.length;
+    g.waitingFor = activePlayers
+      .filter((p) => p.isSoul || !isAtGoal(p))
+      .map((p) => `P${p.index + 1}`);
+
+    if (arrived.length === activePlayers.length) {
+      g.reached = true;
+      triggerSoulTransfer();
+      return;
+    }
+  }
+
+  sound.updateMusic(dt, state.actIndex, true);
+}
+
+function updateSoulTransfer(dt) {
+  const st = state.soulTransfer;
+  if (!st) return;
+  st.elapsed += dt;
+  particles.update(dt);
+
+  const t = Math.min(1, st.elapsed / st.duration);
+
+  // Midpoint: swap seamlessly to the new Act world underneath the cosmic veil so the souls fly right into each player's actual egg!
+  if (t >= 0.46 && !st.switchedLevel && st.nextLevel) {
+    st.switchedLevel = true;
+    loadAct(st.nextAct, st.nextLevel);
+  }
+
+  // Arrival burst right when the souls enter each player's exact new egg location!
+  if (t >= 0.88 && !st.landedBurst) {
+    st.landedBurst = true;
+    sound.playRevive();
+    state.players.forEach((p, idx) => {
+      if (!p.active) return;
+      const target = st.switchedLevel ? { x: p.cx, y: p.cy } : st.endPos[idx];
+      particles.emit(target.x, target.y, 26, {
+        colors: [p.palette.soulPrimary, p.palette.soulGlow, '#ffffff'],
+        speedMax: 210,
+        shape: 'spark',
+        glow: true,
+      });
+    });
+  }
+
+  const skipRequested =
+    st.elapsed > 2.2 &&
+    (input.getPlayer(0).jumpPressed ||
+      input.getPlayer(0).actionPressed ||
+      input.getPlayer(1).jumpPressed ||
+      input.getPlayer(1).actionPressed);
+
+  if (st.elapsed >= st.duration || skipRequested) {
+    if (st.nextAct === null) {
+      showVictory();
+    } else {
+      if (!st.switchedLevel) {
+        loadAct(st.nextAct, st.nextLevel);
+      }
+      state.soulTransfer = null;
+      setMode('PLAYING');
+    }
+  }
+}
+
+function updateControllerUI() {
+  const p1Pad = input.getPadLabel(0);
+  const p2Pad = input.getPadLabel(1);
+  const p1Phone = input.getPhoneLabel(0);
+  const p2Phone = input.getPhoneLabel(1);
+
+  p1PadBox.classList.toggle('connected', Boolean(p1Pad || p1Phone));
+  p1PadText.textContent = p1Phone
+    ? `Phone Joystick: ${p1Phone} (WiFi Vibrate ON)`
+    : p1Pad
+    ? `Joystick Connected: ${p1Pad} (+ WASD)`
+    : 'Keyboard: WASD + Space + F / G • Or scan QR / plug Joystick 1';
+
+  p2PadBox.classList.toggle('connected', Boolean(p2Pad || p2Phone));
+  p2PadText.textContent = p2Phone
+    ? `Phone Joystick: ${p2Phone} (WiFi Vibrate ON)`
+    : p2Pad
+    ? `Joystick Connected: ${p2Pad} (+ Arrows)`
+    : 'Keyboard: Arrows + Shift / / • Or scan QR / plug Joystick 2';
+
+  // Live update inside QR modal too!
+  qrSlot0.classList.toggle('connected', Boolean(p1Phone));
+  qrSlot0Text.textContent = p1Phone ? `P1: ${p1Phone} Connected!` : 'P1: Waiting for phone...';
+  qrSlot1.classList.toggle('connected', Boolean(p2Phone));
+  qrSlot1Text.textContent = p2Phone ? `P2: ${p2Phone} Connected!` : 'P2: Waiting for phone...';
+}
+
+let cachedBaseUrl = '';
+let selectedQrSlot = 'auto';
+
+async function refreshQrModal(slotChoice = selectedQrSlot) {
+  selectedQrSlot = slotChoice;
+  try {
+    if (!cachedBaseUrl) {
+      const res = await fetch('/api/network-info');
+      const info = await res.json();
+      cachedBaseUrl = info.baseUrl;
+    }
+  } catch {
+    cachedBaseUrl = window.location.origin;
+  }
+  const room = input.getRoomCode();
+  if (qrRoomCodeEl) qrRoomCodeEl.textContent = room || '----';
+  const qs = new URLSearchParams();
+  if (room) qs.set('room', room);
+  if (slotChoice === '0' || slotChoice === '1') qs.set('slot', slotChoice);
+  const query = qs.toString();
+  const url = `${cachedBaseUrl}/controller.html${query ? `?${query}` : ''}`;
+  qrUrlText.textContent = url;
+  qrImage.src = `/api/qr?${query ? `${query}&` : ''}t=${Date.now()}`;
+}
+
+function openQrModal(slotChoice = 'auto') {
+  document.querySelectorAll('.qr-slot-tabs .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.qrSlot === slotChoice);
+  });
+  qrOverlay.classList.add('active');
+  refreshQrModal(slotChoice);
+}
+
+document.getElementById('btn-qr-open').addEventListener('click', () => openQrModal('auto'));
+document.getElementById('btn-qr-close').addEventListener('click', () => qrOverlay.classList.remove('active'));
+p1PadBox.style.cursor = 'pointer';
+p2PadBox.style.cursor = 'pointer';
+p1PadBox.addEventListener('click', () => openQrModal('0'));
+p2PadBox.addEventListener('click', () => openQrModal('1'));
+
+document.querySelectorAll('.qr-slot-tabs .chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('.qr-slot-tabs .chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    refreshQrModal(chip.dataset.qrSlot);
+  });
+});
+
+// --- Button Event Wiring ---
+document.getElementById('btn-start-2p').addEventListener('click', () => startJourney(true));
+document.getElementById('btn-start-1p').addEventListener('click', () => startJourney(false));
+
+// Clicking any animal card on Title Screen highlights & selects that starting Act!
+document.querySelectorAll('.species-pill[data-act]').forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const actIdx = Number(pill.dataset.act);
+    state.startActChoice = actIdx;
+    document.querySelectorAll('.species-pill[data-act]').forEach((el) => {
+      el.classList.toggle('selected', Number(el.dataset.act) === actIdx);
+    });
+  });
+});
+
+document.getElementById('btn-resume').addEventListener('click', () => setMode('PLAYING'));
+document.getElementById('btn-restart-act').addEventListener('click', () => {
+  loadAct(state.actIndex);
+  setMode('PLAYING');
+});
+document.getElementById('btn-toggle-p2').addEventListener('click', () => {
+  const [p1, p2] = state.players;
+  p2.active = !p2.active;
+  if (p2.active) {
+    p2.resetForAct(state.level.act, p1.x - 24, p1.y);
+    p2.evolveTo(p1.phaseIndex, particles, sound, true);
+  }
+  setMode('PLAYING');
+});
+btnToggleSound.addEventListener('click', () => {
+  const on = sound.toggle();
+  btnToggleSound.textContent = `Sound: ${on ? 'ON' : 'OFF'}`;
+});
+document.getElementById('btn-finish-ceremony').addEventListener('click', () => showVictory());
+document.getElementById('btn-quit-title').addEventListener('click', () => setMode('TITLE'));
+
+btnCeremonyNext.addEventListener('click', () => revealNextCeremonyAward());
+victoryMvp.style.cursor = 'pointer';
+victoryMvp.addEventListener('click', () => {
+  if (ceremonyState?.showingChampion) cycleChampionDance();
+  else showChampionShowcase();
+});
+replayCanvas.style.cursor = 'pointer';
+replayCanvas.addEventListener('click', () => {
+  if (ceremonyState?.showingChampion) cycleChampionDance();
+});
+
+document.getElementById('btn-new-cycle').addEventListener('click', () => {
+  state.cycleCount++;
+  const wasTwoP = state.players[1].active;
+  startJourney(wasTwoP, 0);
+});
+document.getElementById('btn-victory-title').addEventListener('click', () => setMode('TITLE'));
+
+// Initialize starting act & players so title backdrop & entities are always valid
+loadAct(0);
+
+// --- Main Animation Loop ---
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  state.time += dt;
+
+  input.update();
+
+  if (state.mode === 'TITLE') {
+    updateControllerUI();
+    // Allow starting directly with Joystick / Phone Start button (auto-closes QR modal too!)
+    if (input.anyStartPressed) {
+      qrOverlay.classList.remove('active');
+      startJourney(true);
+    }
+    // Gentle scenic camera drift behind title screen
+    state.camera.x = (state.time * 28) % 1200;
+  } else if (state.mode === 'PLAYING') {
+    updatePlaying(dt);
+  } else if (state.mode === 'SOUL_TRANSFER') {
+    updateSoulTransfer(dt);
+  } else if (state.mode === 'PAUSED') {
+    if (input.getPlayer(0).pausePressed || input.getPlayer(1).pausePressed) {
+      setMode('PLAYING');
+    }
+  } else if (state.mode === 'VICTORY') {
+    if (ceremonyState?.showingChampion) {
+      renderer.renderChampionStage(replayCanvas, ceremonyState.championInfo, state.time);
+      if (input.getPlayer(0).jumpPressed || input.getPlayer(1).jumpPressed) {
+        cycleChampionDance();
+      }
+    } else {
+      replayPlayer.update(dt);
+    }
+    if (ceremonyState && ceremonyState.revealedCount < ceremonyState.awards.length) {
+      ceremonyState.autoTimer -= dt;
+      const fastFwd = input.getPlayer(0).jumpPressed || input.getPlayer(1).jumpPressed;
+      if (ceremonyState.autoTimer <= 0 || fastFwd) {
+        revealNextCeremonyAward();
+      }
+    } else if (ceremonyState && ceremonyState.championDelay > 0 && !ceremonyState.showingChampion) {
+      ceremonyState.championDelay -= dt;
+      if (ceremonyState.championDelay <= 0) {
+        showChampionShowcase();
+      }
+    }
+  }
+
+  renderer.renderGame(state);
+
+  // Record rolling 20fps highlight frames + player screen positions right after rendering!
+  if (state.mode === 'PLAYING') {
+    replayRecorder.update(dt, state.players, state.camera);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Bugs Life — Phone Joystick</title>
+  <link rel="stylesheet" href="controller.css" />
+</head>
+<body class="slot-0">
+  <div id="pad-shell">
+    <!-- Top Status & Utility Bar -->
+    <header class="top-bar">
+      <div class="status-group">
+        <span class="status-dot" id="conn-dot"></span>
+        <span id="conn-label">Connecting...</span>
+      </div>
+
+      <div class="center-pills">
+        <button id="btn-slot" class="pill-btn slot-pill">P1 • Aqua Soul</button>
+        <button id="btn-pause" class="pill-btn start-pill">START / PAUSE</button>
+      </div>
+
+      <div class="util-group">
+        <button id="btn-mode" class="pill-btn">Stick</button>
+        <button id="btn-vibe" class="pill-btn active">Vibe ON</button>
+        <button id="btn-fs" class="pill-btn">Full</button>
+      </div>
+    </header>
+
+    <!-- Main Gamepad Deck -->
+    <main class="gamepad-deck">
+      <!-- LEFT: Analog Thumbstick + Optional D-Pad -->
+      <section class="left-zone">
+        <div id="stick-area" class="stick-area">
+          <div class="stick-ring">
+            <span class="dir-mark up">&#9650;</span>
+            <span class="dir-mark down">&#9660;</span>
+            <span class="dir-mark left">&#9664;</span>
+            <span class="dir-mark right">&#9654;</span>
+            <div id="stick-nub" class="stick-nub"></div>
+          </div>
+        </div>
+
+        <div id="dpad-area" class="dpad-area hidden">
+          <button class="dpad-btn d-up" data-dir="up">&#9650;</button>
+          <button class="dpad-btn d-left" data-dir="left">&#9664;</button>
+          <div class="dpad-center"></div>
+          <button class="dpad-btn d-right" data-dir="right">&#9654;</button>
+          <button class="dpad-btn d-down" data-dir="down">&#9660;</button>
+        </div>
+      </section>
+
+      <!-- CENTER: Game Hint / Rumble Flash / Room Join Fallback -->
+      <section class="center-zone">
+        <div class="brand">BUGS LIFE</div>
+        <div id="feedback-badge" class="feedback-badge">Scanning Same WiFi...</div>
+        <div id="room-join-box" class="room-join-box hidden">
+          <input id="room-code-input" type="text" maxlength="4" placeholder="CODE" autocomplete="off" />
+          <button id="btn-room-join" class="pill-btn active">Join</button>
+          <button id="btn-wifi-retry" class="pill-btn">Find WiFi</button>
+        </div>
+        <div class="tip-text">Hold <b>X</b> for Camo/Shell &bull; Tap <b>A</b> to Flutter</div>
+      </section>
+
+      <!-- RIGHT: Classic 4-Button Diamond (A / B / X / Y) -->
+      <section class="right-zone">
+        <div class="abxy-diamond">
+          <button class="pad-btn btn-y" data-btn="special">
+            <span class="letter">Y</span>
+            <small>Special</small>
+          </button>
+          <button class="pad-btn btn-x" data-btn="action">
+            <span class="letter">X</span>
+            <small>Action</small>
+          </button>
+          <button class="pad-btn btn-b" data-btn="action">
+            <span class="letter">B</span>
+            <small>Action</small>
+          </button>
+          <button class="pad-btn btn-a" data-btn="jump">
+            <span class="letter">A</span>
+            <small>Jump</small>
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="src/controller.js"></script>
+</body>
+</html>
