@@ -2794,19 +2794,29 @@ export class Renderer {
     ctx.restore();
   }
 
-  // Tasteful translucent starlight graph tucked gently in the lower-center of Soul Transitions
+  // Clean, instantly-readable starlight progress bar-chart (0%–100% per bug + 90% ★ Award line)
   _drawTransitionGraph(ctx, st, alpha, time) {
     const hist = st.history;
-    const gw = 560;
-    const gh = 122;
+    const latest = hist[hist.length - 1];
+    const shortNames = [
+      'Butterfly', 'Bee', 'Branch', 'Frog', 'Ladybug', 'Spider',
+      'Mosquito', 'Bird', 'Scorpion', 'Snail', 'Hopper', 'Dragonfly',
+    ];
+
+    // Show completed acts + up to 4 upcoming faint slots (centered cleanly)
+    const firstAct = hist[0].actIndex;
+    const totalSlots = Math.min(12 - firstAct, Math.max(6, hist.length + 2));
+
+    const gw = 640;
+    const gh = 132;
     const gx = CANVAS_W / 2 - gw / 2;
-    const gy = CANVAS_H - gh - 46;
+    const gy = CANVAS_H - gh - 44;
 
     ctx.save();
     ctx.globalAlpha = alpha * 0.92;
 
-    // Soft glass backdrop that blends seamlessly into the cosmic veil
-    ctx.fillStyle = 'rgba(9, 18, 28, 0.52)';
+    // Soft glass backdrop blending gently with the night veil
+    ctx.fillStyle = 'rgba(8, 16, 26, 0.54)';
     ctx.beginPath();
     ctx.roundRect(gx, gy, gw, gh, 14);
     ctx.fill();
@@ -2814,107 +2824,126 @@ export class Renderer {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Subtle header row showing level % and running scores clearly
-    const latest = hist[hist.length - 1];
+    // Header: Clear title + running totals
     ctx.textAlign = 'left';
-    ctx.font = '700 12px "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(220, 240, 228, 0.88)';
-    ctx.fillText(`ACT ${latest.roman} SCORE • ${latest.pct}% COLLECTED`, gx + 14, gy + 20);
+    ctx.font = '700 11.5px "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(220, 240, 228, 0.9)';
+    ctx.fillText(`LEVEL PROGRESS • ${shortNames[latest.actIndex]?.toUpperCase() || `ACT ${latest.roman}`}: ${latest.pct}%`, gx + 16, gy + 20);
 
-    // Score legend on right
     ctx.textAlign = 'right';
-    ctx.font = '800 12px "Segoe UI", sans-serif';
+    ctx.font = '800 11.5px "Segoe UI", sans-serif';
     ctx.fillStyle = '#62f5ff';
     ctx.fillText(
-      `● Aqua: ${latest.p1Score} pts${hist.length > 1 ? ` (${latest.p1Total})` : ''}`,
-      gx + gw - (st.twoPlayers ? 148 : 14),
+      `● Aqua: +${latest.p1Score} (Total ${latest.p1Total})`,
+      gx + gw - (st.twoPlayers ? 175 : 16),
       gy + 20
     );
     if (st.twoPlayers) {
       ctx.fillStyle = '#ff77c8';
-      ctx.fillText(
-        `● Rose: ${latest.p2Score} pts${hist.length > 1 ? ` (${latest.p2Total})` : ''}`,
-        gx + gw - 14,
-        gy + 20
-      );
+      ctx.fillText(`● Rose: +${latest.p2Score} (Total ${latest.p2Total})`, gx + gw - 16, gy + 20);
     }
 
-    // Plot area inside panel
-    const px = gx + 30;
+    // Plot area with explicit 0% / 50% / 90%★ Y-axis!
+    const px = gx + 48;
     const py = gy + 34;
-    const pw = gw - 60;
-    const ph = gh - 56;
+    const pw = gw - 66;
+    const ph = gh - 60;
 
-    // Delicate horizontal guide lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    // 0% baseline & 50% guide
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(px, py); ctx.lineTo(px + pw, py);
-    ctx.moveTo(px, py + ph * 0.5); ctx.lineTo(px + pw, py + ph * 0.5);
     ctx.moveTo(px, py + ph); ctx.lineTo(px + pw, py + ph);
+    ctx.moveTo(px, py + ph * 0.5); ctx.lineTo(px + pw, py + ph * 0.5);
     ctx.stroke();
 
-    const maxScore = Math.max(
-      12,
-      ...hist.map((h) => Math.max(h.p1Score, st.twoPlayers ? h.p2Score : 0))
-    );
+    // Gold dashed 90% Mastery Award threshold line!
+    const y90 = py + ph * 0.1;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 224, 102, 0.48)';
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px, y90); ctx.lineTo(px + pw, y90);
+    ctx.stroke();
+    ctx.restore();
 
-    // Prepend a clean "Start (0)" anchor when only 1 level has been completed so a smooth rising line always draws!
-    const pointsP1 = hist.length === 1 ? [0, hist[0].p1Score] : hist.map((h) => h.p1Score);
-    const pointsP2 = hist.length === 1 ? [0, hist[0].p2Score] : hist.map((h) => h.p2Score);
-    const xLabels = hist.length === 1 ? ['Start', hist[0].mastery ? `★${hist[0].roman}` : hist[0].roman] : hist.map((h) => (h.mastery ? `★${h.roman}` : h.roman));
-    const count = pointsP1.length;
+    // Y-axis labels
+    ctx.textAlign = 'right';
+    ctx.font = '700 10px "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(255, 224, 102, 0.85)';
+    ctx.fillText('90%★', px - 6, y90 + 3);
+    ctx.fillStyle = 'rgba(200, 224, 212, 0.55)';
+    ctx.fillText('50%', px - 6, py + ph * 0.5 + 3);
+    ctx.fillText('0%', px - 6, py + ph + 3);
 
-    const xFor = (i) => px + (i / Math.max(1, count - 1)) * pw;
-    const yFor = (val) => py + ph - (val / maxScore) * ph;
+    // Map completed history by actIndex for clean lookup
+    const byAct = new Map(hist.map((h) => [h.actIndex, h]));
+    const slotW = pw / totalSlots;
+    const barW = Math.min(44, slotW * 0.58);
 
-    // Helper to draw a serene glowing line + labeled latest point
-    const drawSeries = (vals, color, labelOffsetY) => {
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.6;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      vals.forEach((v, i) => {
-        const x = xFor(i);
-        const y = yFor(v);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
+    for (let s = 0; s < totalSlots; s++) {
+      const actIdx = firstAct + s;
+      const cx = px + (s + 0.5) * slotW;
+      const bx = cx - barW / 2;
+      const entry = byAct.get(actIdx);
 
-      ctx.shadowBlur = 0;
-      vals.forEach((v, i) => {
-        const x = xFor(i);
-        const y = yFor(v);
-        const isLast = i === vals.length - 1;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(x, y, isLast ? 4.5 + Math.sin(time * 5) * 0.8 : 3, 0, Math.PI * 2);
-        ctx.fill();
-        if (isLast) {
-          ctx.font = '800 11px "Segoe UI", sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(`${v}`, x - 7, Math.max(py + 10, y + labelOffsetY));
+      if (entry) {
+        const isLatest = actIdx === latest.actIndex;
+        const totalH = Math.max(6, (entry.pct / 100) * ph);
+        const by = py + ph - totalH;
+
+        // Draw Aqua & Rose stacked proportional segments (or full Aqua in 1P)
+        const teamSum = Math.max(1, entry.p1Score + entry.p2Score);
+        const p1H = st.twoPlayers ? totalH * (entry.p1Score / teamSum) : totalH;
+        const p2H = st.twoPlayers ? totalH - p1H : 0;
+
+        ctx.save();
+        if (isLatest) {
+          ctx.shadowColor = entry.mastery ? '#ffe066' : '#62f5ff';
+          ctx.shadowBlur = 10 + Math.sin(time * 5) * 3;
         }
-      });
-      ctx.restore();
-    };
+        // Aqua bottom segment
+        if (p1H > 0.5) {
+          ctx.fillStyle = entry.mastery ? '#ffe066' : '#38c6d9';
+          ctx.beginPath();
+          ctx.roundRect(bx, py + ph - p1H, barW, p1H, p2H > 0.5 ? [0, 0, 4, 4] : [5, 5, 3, 3]);
+          ctx.fill();
+        }
+        // Rose top segment (in 2P mode)
+        if (p2H > 0.5) {
+          ctx.fillStyle = '#ff77c8';
+          ctx.beginPath();
+          ctx.roundRect(bx, by, barW, p2H, [5, 5, 0, 0]);
+          ctx.fill();
+        }
+        ctx.restore();
 
-    drawSeries(pointsP1, '#62f5ff', -4);
-    if (st.twoPlayers) {
-      drawSeries(pointsP2, '#ff77c8', 12);
+        // Crisp % value right above the bar!
+        ctx.textAlign = 'center';
+        ctx.font = '800 10.5px "Segoe UI", sans-serif';
+        ctx.fillStyle = entry.mastery ? '#ffe58f' : '#ffffff';
+        ctx.fillText(entry.mastery ? `★${entry.pct}%` : `${entry.pct}%`, cx, Math.max(py + 9, by - 5));
+      } else {
+        // Upcoming level faint outline slot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, py + ph - 10, barW, 10, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Bug short name along bottom axis
+      ctx.textAlign = 'center';
+      ctx.font = entry ? '700 10.5px "Segoe UI", sans-serif' : '600 10px "Segoe UI", sans-serif';
+      ctx.fillStyle = entry
+        ? entry.actIndex === latest.actIndex
+          ? '#fff3b0'
+          : 'rgba(220, 240, 228, 0.85)'
+        : 'rgba(180, 204, 194, 0.42)';
+      ctx.fillText(shortNames[actIdx] || `Act ${actIdx + 1}`, cx, gy + gh - 8);
     }
-
-    // Bottom Act Roman numeral ticks + tiny gold star on >90% mastery acts!
-    ctx.textAlign = 'center';
-    ctx.font = '700 10.5px "Segoe UI", sans-serif';
-    xLabels.forEach((lbl, i) => {
-      const x = xFor(i);
-      ctx.fillStyle = lbl.startsWith('★') ? '#ffe066' : 'rgba(200, 224, 212, 0.75)';
-      ctx.fillText(lbl, x, gy + gh - 7);
-    });
 
     ctx.restore();
   }
