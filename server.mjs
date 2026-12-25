@@ -372,7 +372,10 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(fullPath);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      'CDN-Cache-Control': 'no-store',
+      'Cloudflare-CDN-Cache-Control': 'no-store',
+      Pragma: 'no-cache',
     });
     res.end(data);
   });
