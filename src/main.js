@@ -25,6 +25,11 @@ sound.onHighlight = (cat, pIdx, actTitle, caption, force) =>
 // UI Elements
 const titleOverlay = document.getElementById('title-overlay');
 const pauseOverlay = document.getElementById('pause-overlay');
+const gameoverOverlay = document.getElementById('gameover-overlay');
+const gameoverSubtitle = document.getElementById('gameover-subtitle');
+const btnGameoverRetry = document.getElementById('btn-gameover-retry');
+const btnGameoverAwards = document.getElementById('btn-gameover-awards');
+const btnGameoverTitle = document.getElementById('btn-gameover-title');
 const victoryOverlay = document.getElementById('victory-overlay');
 const replayActTag = document.getElementById('replay-act-tag');
 const replayCaption = document.getElementById('replay-caption');
@@ -81,6 +86,7 @@ const state = {
   screenBlocked: false,
   time: 0,
   runElapsed: 0,
+  gameOverElapsed: 0,
   cycleCount: 1,
   soulTransfer: null,
 };
@@ -113,13 +119,13 @@ function loadAct(actIndex, prebuiltLevel = null) {
   input.p2ActivityDetected = false;
   particles.clear();
   const spawn = state.level.spawn;
-  const activeCount = state.players.filter((p) => p.active).length || 1;
+  const activeCount = state.players.filter((p) => p.active && !p.isGameOver).length || 1;
   state.actStartScores = [state.players[0].totalScore, state.players[1].totalScore];
   state.levelMaxPoints = computeLevelPossiblePoints(state.level, activeCount);
   const diffNote = difficulty.level >= 1.12 ? ` • ${difficulty.label}: ${difficulty.flavorHint}` : '';
   for (const p of state.players) {
     p.resetForAct(state.level.act, spawn.x, spawn.y);
-    if (p.active) {
+    if (p.active && !p.isGameOver) {
       p.setBanner(`${state.level.act.title}${diffNote}`, 5.0);
     }
   }
@@ -131,6 +137,7 @@ function setMode(newMode) {
   state.mode = newMode;
   titleOverlay.classList.toggle('active', newMode === 'TITLE');
   pauseOverlay.classList.toggle('active', newMode === 'PAUSED');
+  if (gameoverOverlay) gameoverOverlay.classList.toggle('active', newMode === 'GAME_OVER');
   victoryOverlay.classList.toggle('active', newMode === 'VICTORY');
   // Only show "Finish & View Awards" once at least 1 bug life has actually been finished!
   if (btnFinishCeremony) {
@@ -145,13 +152,31 @@ function setMode(newMode) {
   }
 }
 
+function triggerGameOver() {
+  state.gameOverElapsed = 0;
+  state.inSecretRoom = false;
+  const active = state.players.filter((p) => p.active);
+  const mins = Math.floor(state.runElapsed / 60);
+  const secs = Math.floor(state.runElapsed % 60).toString().padStart(2, '0');
+  const scoreSummary = active
+    .map((p) => `${p.index === 0 ? 'Aqua' : 'Rose'}: ${p.totalScore} pts`)
+    .join(' • ');
+  if (gameoverSubtitle) {
+    gameoverSubtitle.textContent = `Fell in ${state.level.act.title} (${mins}m ${secs}s) — ${scoreSummary}`;
+  }
+  if (btnGameoverAwards) {
+    btnGameoverAwards.classList.toggle('hidden', state.actsCompleted < 1);
+  }
+  setMode('GAME_OVER');
+}
+
 function triggerSoulTransfer() {
   sound.playSoulAscend();
   difficulty.onActComplete();
   state.actsCompleted++;
   replayRecorder.commitCompletedAct();
   for (const p of state.players) {
-    if (p.active) p.stats.reincarnations++;
+    if (p.active && !p.isGameOver) p.stats.reincarnations++;
   }
   // Snapshot stats strictly from completed acts so unfinished mid-act progress isn't mixed in!
   state.completedSnapshots = state.players.map((p) => ({
@@ -173,9 +198,9 @@ function triggerSoulTransfer() {
     y: Math.max(60, Math.min(CANVAS_H - 60, p.cy - state.camera.y)),
   }));
 
-  // Departure burst at each player's actual location
+  // Departure burst at each living player's actual location
   state.players.forEach((p) => {
-    if (!p.active) return;
+    if (!p.active || p.isGameOver) return;
     particles.emit(p.cx, p.cy, 24, {
       colors: [p.palette.soulPrimary, p.palette.soulGlow, '#ffffff'],
       speedMax: 180,
@@ -721,12 +746,20 @@ function updatePlaying(dt) {
   p1.update(dt, inps[0], level, p2, particles, sound, difficulty);
   p2.update(dt, inps[1], level, p1, particles, sound, difficulty);
 
-  // Check Living Secret Burrow Warps (BOTH active players must be on the hole to enter/exit!)
   const activePlayers = state.players.filter((p) => p.active);
+  const livingPlayers = activePlayers.filter((p) => !p.isGameOver && !p.isSoul);
+
+  // If ALL active players ran out of hearts/respawns -> GAME OVER! Do NOT refill hearts!
+  if (activePlayers.length > 0 && livingPlayers.length === 0) {
+    triggerGameOver();
+    return;
+  }
+
+  // Check Living Secret Burrow Warps (ALL living active players must be on the hole to enter/exit!)
   if (level.burrows && level.burrows.length > 0) {
     for (const b of level.burrows) {
       b.arrivedCount = 0;
-      b.requiredCount = activePlayers.length;
+      b.requiredCount = livingPlayers.length;
       b.waitingFor = [];
       if (state.burrowCooldown > 0) continue;
       if (b.isExit && !state.inSecretRoom) continue;
@@ -738,14 +771,14 @@ function updatePlaying(dt) {
         p.y + p.h > b.y - 16 &&
         p.y < b.y + b.h + 20;
 
-      const atBurrow = activePlayers.filter((p) => !p.isSoul && isAtBurrow(p));
+      const atBurrow = livingPlayers.filter((p) => isAtBurrow(p));
       b.arrivedCount = atBurrow.length;
-      b.waitingFor = activePlayers
-        .filter((p) => p.isSoul || !isAtBurrow(p))
+      b.waitingFor = livingPlayers
+        .filter((p) => !isAtBurrow(p))
         .map((p) => `P${p.index + 1}`);
 
-      // Require ALL active players on the portal hole before warping!
-      if (activePlayers.length === 0 || atBurrow.length < activePlayers.length) continue;
+      // Require ALL living active players on the portal hole before warping!
+      if (livingPlayers.length === 0 || atBurrow.length < livingPlayers.length) continue;
 
       const pressedEnter =
         b.isExit ||
@@ -758,9 +791,9 @@ function updatePlaying(dt) {
         state.burrowCooldown = b.isExit ? 1.6 : 1.1;
         state.inSecretRoom = !b.isExit;
         sound.playEvolve();
-        activePlayers.forEach((p, idx) => {
+        livingPlayers.forEach((p, idx) => {
           const offset = b.isExit
-            ? (idx - (activePlayers.length - 1) * 0.5) * 32
+            ? (idx - (livingPlayers.length - 1) * 0.5) * 32
             : idx * 46;
           p.x = b.destX + offset;
           p.y = b.destY - p.h;
@@ -774,7 +807,7 @@ function updatePlaying(dt) {
             glow: true,
           });
         });
-        const lead = activePlayers[0] || p1;
+        const lead = livingPlayers[0] || p1;
         if (state.inSecretRoom && level.secretRoom) {
           state.camera.x = Math.max(level.secretRoom.minX - 100, level.secretRoom.minX - (CANVAS_W - (level.secretRoom.maxX - level.secretRoom.minX)) * 0.5);
           lead.setBanner(`✨ SECRET BURROW: ${level.secretRoom.title}! Grab the Hidden Treasures!`, 4.0);
@@ -787,22 +820,8 @@ function updatePlaying(dt) {
     }
   }
 
-  // If ALL active players became Soul Orbs -> respawn together at latest checkpoint & ease difficulty smoothly!
-  if (activePlayers.length > 0 && activePlayers.every((p) => p.isSoul)) {
-    difficulty.onPlayerDeath(true);
-    state.inSecretRoom = false;
-    const activatedCps = level.checkpoints.filter((cp) => cp.activated);
-    const respawn = activatedCps.length > 0
-      ? activatedCps[activatedCps.length - 1]
-      : { x: level.spawn.x, y: level.groundY };
-    activePlayers.forEach((p, idx) => {
-      p.revive(respawn.x + idx * 45, respawn.y, particles, sound, null);
-    });
-    particles.addText(respawn.x, respawn.y - 95, 'SOULS RETURNED TO CHECKPOINT', '#62f5ff', 1.05);
-  }
-
-  // Co-op Screen-Blocking Camera Tether (works cleanly in both Main World & Secret Bonus Chamber!)
-  const living = activePlayers.filter((p) => !p.isSoul);
+  // Co-op Screen-Blocking Camera Tether (tracks living players only so a fallen partner never blocks!)
+  const living = livingPlayers;
   const targets = living.length > 0 ? living : activePlayers;
   const minX = Math.min(...targets.map((p) => p.x));
   const maxX = Math.max(...targets.map((p) => p.x + p.w));
@@ -847,27 +866,27 @@ function updatePlaying(dt) {
   updateEnvironmentHazards(dt);
   particles.update(dt);
 
-  // Check Goal reached: BOTH active players must arrive at the finish to finalize!
+  // Check Goal reached: ALL living active players must arrive at the finish to finalize!
   const bossBlocking = level.boss && level.boss.alive;
   const g = level.goal;
   g.arrivedCount = 0;
-  g.requiredCount = activePlayers.length;
+  g.requiredCount = livingPlayers.length;
   g.waitingFor = [];
 
-  if (!bossBlocking && !g.reached && activePlayers.length > 0) {
+  if (!bossBlocking && !g.reached && livingPlayers.length > 0) {
     const isAtGoal = (p) =>
       p.x + p.w > g.x - 40 &&
       p.x < g.x + g.w + 40 &&
       p.y + p.h > g.y - 40 &&
       p.y < g.y + g.h + 25;
 
-    const arrived = activePlayers.filter((p) => !p.isSoul && isAtGoal(p));
+    const arrived = livingPlayers.filter((p) => isAtGoal(p));
     g.arrivedCount = arrived.length;
-    g.waitingFor = activePlayers
-      .filter((p) => p.isSoul || !isAtGoal(p))
+    g.waitingFor = livingPlayers
+      .filter((p) => !isAtGoal(p))
       .map((p) => `P${p.index + 1}`);
 
-    if (arrived.length === activePlayers.length) {
+    if (arrived.length === livingPlayers.length) {
       g.reached = true;
       triggerSoulTransfer();
       return;
@@ -896,7 +915,7 @@ function updateSoulTransfer(dt) {
     st.landedBurst = true;
     sound.playRevive();
     state.players.forEach((p, idx) => {
-      if (!p.active) return;
+      if (!p.active || p.isGameOver) return;
       const target = st.switchedLevel ? { x: p.cx, y: p.cy } : st.endPos[idx];
       particles.emit(target.x, target.y, 26, {
         colors: [p.palette.soulPrimary, p.palette.soulGlow, '#ffffff'],
@@ -1048,6 +1067,19 @@ btnToggleSound.addEventListener('click', () => {
 document.getElementById('btn-finish-ceremony').addEventListener('click', () => showVictory());
 document.getElementById('btn-quit-title').addEventListener('click', () => setMode('TITLE'));
 
+if (btnGameoverRetry) {
+  btnGameoverRetry.addEventListener('click', () => {
+    const wasTwoP = state.players[0].active && state.players[1].active;
+    startJourney(wasTwoP, state.startActChoice);
+  });
+}
+if (btnGameoverAwards) {
+  btnGameoverAwards.addEventListener('click', () => showVictory());
+}
+if (btnGameoverTitle) {
+  btnGameoverTitle.addEventListener('click', () => setMode('TITLE'));
+}
+
 btnCeremonyNext.addEventListener('click', () => revealNextCeremonyAward());
 victoryMvp.style.cursor = 'pointer';
 victoryMvp.addEventListener('click', () => {
@@ -1094,6 +1126,13 @@ function loop(now) {
   } else if (state.mode === 'PAUSED') {
     if (input.getPlayer(0).pausePressed || input.getPlayer(1).pausePressed) {
       setMode('PLAYING');
+    }
+  } else if (state.mode === 'GAME_OVER') {
+    state.gameOverElapsed += dt;
+    particles.update(dt);
+    if (state.gameOverElapsed > 0.9 && input.anyStartPressed) {
+      const wasTwoP = state.players[0].active && state.players[1].active;
+      startJourney(wasTwoP, state.startActChoice);
     }
   } else if (state.mode === 'VICTORY') {
     if (ceremonyState?.showingChampion) {

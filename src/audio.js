@@ -112,6 +112,14 @@ export class SoundEngine {
     this._tone(180, 75, 0.24, 'square', 0.06, 0.05);
   }
 
+  playGameOver() {
+    const notes = [392, 329.63, 261.63, 196];
+    notes.forEach((n, i) => {
+      this._tone(n, n * 0.94, 0.34, 'triangle', 0.13, i * 0.16);
+      this._tone(n * 0.5, n * 0.48, 0.36, 'sine', 0.08, i * 0.16);
+    });
+  }
+
   playRevive() {
     this._tone(440, 660, 0.16, 'sine', 0.1);
     this._tone(660, 880, 0.22, 'sine', 0.1, 0.1);

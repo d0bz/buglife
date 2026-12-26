@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bugs Life: Cycle of Souls</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div id="game-shell">
@@ -125,6 +125,20 @@
       </div>
     </div>
 
+    <!-- Game Over Overlay (when all hearts/respawns are empty) -->
+    <div id="gameover-overlay" class="overlay">
+      <div class="modal-card">
+        <div class="badge" style="background:rgba(255,89,94,0.22);border-color:rgba(255,89,94,0.55);color:#ff9aa2">OUT OF HEARTS</div>
+        <h2 style="color:#ff758f">Game Over</h2>
+        <p id="gameover-subtitle">Your bug's journey has come to an end.</p>
+        <div class="modal-actions">
+          <button id="btn-gameover-retry" class="btn primary">Try Again (New Journey)</button>
+          <button id="btn-gameover-awards" class="btn accent-btn hidden">View Completed Awards &amp; Replay</button>
+          <button id="btn-gameover-title" class="btn secondary">Return to Title</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Victory / Cycle Complete Animated Ceremony Overlay -->
     <div id="victory-overlay" class="overlay">
       <div class="modal-card ceremony-card">
@@ -201,6 +215,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=7"></script>
+  <script type="module" src="src/main.js?v=8"></script>
 </body>
 </html>

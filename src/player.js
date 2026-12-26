@@ -6,6 +6,7 @@ export class Player {
     this.index = index;
     this.palette = PLAYER_COLORS[index];
     this.active = index === 0;
+    this.isGameOver = false;
     this.stats = {
       foodsEaten: 0,
       flowersBloomed: 0,
@@ -61,10 +62,16 @@ export class Player {
     this.onGround = false;
     this.coyoteTimer = 0;
 
-    this.hp = 4;
     this.maxHp = 4;
+    if (this.isGameOver) {
+      // Once respawns/hearts are empty, player stays Game Over — do NOT refill hearts!
+      this.hp = 0;
+      this.isSoul = true;
+    } else {
+      this.hp = 4;
+      this.isSoul = false;
+    }
     this.invulnTimer = 0.8;
-    this.isSoul = false; // True when knocked out mid-act -> floating soul orb!
     this.soulFloatT = 0;
 
     this.flightFuel = 1.0;
@@ -144,7 +151,7 @@ export class Player {
   }
 
   takeDamage(amount, knockDir, particles, sound, difficulty = null) {
-    if (this.invulnTimer > 0 || this.isSoul) return;
+    if (this.invulnTimer > 0 || this.isSoul || this.isGameOver) return;
     this.hp -= amount;
     this.invulnTimer = difficulty ? difficulty.playerInvulnSeconds : 1.4;
     this.vx = knockDir * 240;
@@ -160,15 +167,18 @@ export class Player {
     if (this.hp <= 0) {
       this.hp = 0;
       this.isSoul = true;
+      this.isGameOver = true;
       this.soulFloatT = 0;
       if (difficulty) difficulty.onPlayerDeath(false);
-      particles.emit(this.cx, this.cy, 24, {
-        colors: [this.palette.soulPrimary, this.palette.soulGlow, '#ffffff'],
-        speedMax: 160,
+      if (sound.playGameOver) sound.playGameOver();
+      if (sound.rumble) sound.rumble(this.index, [90, 40, 120]);
+      particles.emit(this.cx, this.cy, 28, {
+        colors: ['#ff595e', this.palette.soulPrimary, '#ffffff'],
+        speedMax: 190,
         gravity: -40,
         glow: true,
       });
-      particles.addText(this.cx, this.y - 14, 'SOUL FREE! Partner touch to revive!', this.palette.soulPrimary, 1.0);
+      particles.addText(this.cx, this.y - 16, `GAME OVER — P${this.index + 1} OUT!`, '#ff595e', 1.15);
     }
   }
 
@@ -231,6 +241,12 @@ export class Player {
 
     // Update projectiles (Silk Spit / Sting-Burst / Twig Snap)
     this._updateProjectiles(dt, level, particles, sound);
+
+    // Out of hearts/respawns -> Game Over for this player (do NOT refill hearts or auto-revive!)
+    if (this.isGameOver) {
+      this.hp = 0;
+      return;
+    }
 
     // If knocked out into Soul Orb mid-act: gently float toward living partner!
     if (this.isSoul) {
@@ -618,8 +634,8 @@ export class Player {
           glow: true,
         });
         particles.addText(cp.x, cp.y - 85, `CHECKPOINT: ${cp.label}`, '#62f5ff', 1.0);
-        // Revive dead partner at checkpoint!
-        if (otherPlayer && otherPlayer.active && otherPlayer.isSoul) {
+        // Do not revive a player who is already Game Over (0 hearts)
+        if (otherPlayer && otherPlayer.active && otherPlayer.isSoul && !otherPlayer.isGameOver) {
           otherPlayer.revive(cp.x, cp.y, particles, sound, this);
         }
       }

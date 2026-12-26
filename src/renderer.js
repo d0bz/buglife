@@ -1588,7 +1588,7 @@ export class Renderer {
   }
 
   _drawPlayer(ctx, p, time) {
-    if (!p.act) return;
+    if (!p.act || p.isGameOver) return;
     const pal = p.palette;
     ctx.save();
     ctx.translate(p.cx, p.cy);
@@ -2758,15 +2758,26 @@ export class Renderer {
       // Name & Life Phase
       ctx.textAlign = 'left';
       ctx.font = '800 13px "Segoe UI", sans-serif';
-      ctx.fillStyle = p.palette.soulPrimary;
-      ctx.fillText(`P${idx + 1} • ${p.phase.label}`, cardX + 12, cardY + 22);
+      ctx.fillStyle = p.isGameOver ? '#ff758f' : p.palette.soulPrimary;
+      ctx.fillText(`P${idx + 1} • ${p.isGameOver ? 'GAME OVER' : p.phase.label}`, cardX + 12, cardY + 22);
 
-      // Hearts
+      // Hearts (always empty when Game Over — never refilled!)
       for (let h = 0; h < p.maxHp; h++) {
-        ctx.fillStyle = h < p.hp ? '#ff4d6d' : 'rgba(255,255,255,0.18)';
+        const filled = !p.isGameOver && h < p.hp;
+        ctx.fillStyle = filled ? '#ff4d6d' : 'rgba(255,255,255,0.14)';
         ctx.beginPath();
         ctx.arc(cardX + cardW - 18 - h * 18, cardY + 18, 6, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      if (p.isGameOver) {
+        ctx.font = '800 12px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#ff758f';
+        ctx.fillText('✖ OUT OF HEARTS — GAME OVER', cardX + 12, cardY + 44);
+        ctx.font = '600 10.5px "Segoe UI", sans-serif';
+        ctx.fillStyle = 'rgba(255, 190, 195, 0.78)';
+        ctx.fillText('No respawns left for this run', cardX + 12, cardY + 62);
+        return;
       }
 
       // Growth / Metamorphosis bar OR Flight fuel
@@ -2850,8 +2861,8 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
 
-    // Arc each active player's soul from their exact departure location directly into their exact arrival location!
-    const activePlayers = players.filter((p) => p.active);
+    // Arc each living active player's soul from their exact departure location directly into their exact arrival location!
+    const activePlayers = players.filter((p) => p.active && !p.isGameOver);
     const flightU = Math.max(0, Math.min(1, (t - 0.05) / 0.84));
     // Smooth, dreamy cubic ease-in-out for a slower, graceful soul journey
     const ease = flightU < 0.5
