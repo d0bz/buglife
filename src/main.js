@@ -71,6 +71,8 @@ const state = {
   levelMaxPoints: 50,
   inSecretRoom: false,
   burrowCooldown: 0,
+  playerHadInputInAct: [false, false],
+  eggIdleTime: [0, 0],
   level: buildLevel(0),
   players: [new Player(0), new Player(1)],
   particles,
@@ -106,6 +108,9 @@ function loadAct(actIndex, prebuiltLevel = null) {
   state.screenBlocked = false;
   state.inSecretRoom = false;
   state.burrowCooldown = 0;
+  state.playerHadInputInAct = [false, false];
+  state.eggIdleTime = [0, 0];
+  input.p2ActivityDetected = false;
   particles.clear();
   const spawn = state.level.spawn;
   const activeCount = state.players.filter((p) => p.active).length || 1;
@@ -180,13 +185,17 @@ function triggerSoulTransfer() {
   });
 
   // Compute this level's score breakdown & >90% mastery award!
-  const p1ActPts = Math.max(0, state.players[0].totalScore - state.actStartScores[0]);
+  const p1ActPts = state.players[0].active
+    ? Math.max(0, state.players[0].totalScore - state.actStartScores[0])
+    : 0;
   const p2ActPts = state.players[1].active
     ? Math.max(0, state.players[1].totalScore - state.actStartScores[1])
     : 0;
   const teamActPts = p1ActPts + p2ActPts;
   const actPct = Math.min(100, Math.round((teamActPts / Math.max(1, state.levelMaxPoints)) * 100));
   const masteryAward = actPct >= 90;
+  const twoPlayersActive = state.players[0].active && state.players[1].active;
+  const soloPlayerIndex = state.players[0].active ? 0 : 1;
 
   if (masteryAward) {
     setTimeout(() => sound.playEvolve(), 500);
@@ -222,7 +231,8 @@ function triggerSoulTransfer() {
       endPos,
       actPct,
       masteryAward,
-      twoPlayers: state.players[1].active,
+      twoPlayers: twoPlayersActive,
+      soloPlayerIndex,
       history: [...state.levelHistory],
       headline: 'The Jewel Dragonfly Soars Into Rainbow Light...',
       subline: 'Your souls ascend in harmony — completing all 12 lives in the Great Cycle!',
@@ -294,7 +304,8 @@ function triggerSoulTransfer() {
       endPos,
       actPct,
       masteryAward,
-      twoPlayers: state.players[1].active,
+      twoPlayers: twoPlayersActive,
+      soloPlayerIndex,
       history: [...state.levelHistory],
       headline: msg.headline,
       subline: msg.subline,
@@ -425,7 +436,8 @@ function showVictory() {
   const s2Snap = state.completedSnapshots[1];
   const p1 = s1Snap || state.players[0];
   const p2 = s2Snap || state.players[1];
-  const twoP = Boolean(p2.active);
+  const twoP = Boolean(p1.active && p2.active);
+  const soloIdx = p1.active ? 0 : 1;
 
   const allAwards = [
     { category: 'pollinate', icon: '🌸', label: 'Flowers Pollinated (×3)', v1: p1.flowersBloomed ?? p1.stats.flowersBloomed, v2: p2.flowersBloomed ?? p2.stats.flowersBloomed },
@@ -436,13 +448,13 @@ function showVictory() {
   ];
 
   // Show ONLY award categories that actually have results from completed games!
-  const nonEmpty = allAwards.filter((a) => a.v1 > 0 || (twoP && a.v2 > 0));
+  const nonEmpty = allAwards.filter((a) => (p1.active && a.v1 > 0) || (p2.active && a.v2 > 0));
   const rawAwards = nonEmpty.length > 0 ? nonEmpty : allAwards.slice(0, 1);
 
   const awards = rawAwards.map((a) => {
-    let winnerIdx = 0;
-    let winnerLabel = `${a.v1} Total`;
-    let winnerClass = 'p1';
+    let winnerIdx = soloIdx;
+    let winnerLabel = `${soloIdx === 0 ? a.v1 : a.v2} Total`;
+    let winnerClass = soloIdx === 0 ? 'p1' : 'p2';
     if (twoP) {
       if (a.v1 > a.v2) {
         winnerIdx = 0;
@@ -463,7 +475,7 @@ function showVictory() {
 
   // Transparent Weighted Total Soul Score Calculation from completed acts ONLY!
   const s1 = p1.totalScore;
-  const s2 = twoP ? p2.totalScore : -1;
+  const s2 = p2.totalScore;
   const bestAct1 = ACTS[p1.bestActIndex] || ACTS[state.actIndex];
   const bestAct2 = ACTS[p2.bestActIndex] || ACTS[state.actIndex];
 
@@ -471,9 +483,12 @@ function showVictory() {
   let headline;
   let mvpText;
   if (!twoP) {
-    winners = [{ player: state.players[0], bestAct: bestAct1, score: s1 }];
+    const soloScore = soloIdx === 0 ? s1 : s2;
+    const soloBest = soloIdx === 0 ? bestAct1 : bestAct2;
+    const soloName = soloIdx === 0 ? 'Aqua' : 'Rose';
+    winners = [{ player: state.players[soloIdx], bestAct: soloBest, score: soloScore }];
     headline = 'SOLO CYCLE CHAMPION!';
-    mvpText = `🏆 Aqua Soul • ${s1} Soul Pts (Click for Stage)`;
+    mvpText = `🏆 ${soloName} Soul • ${soloScore} Soul Pts (Click for Stage)`;
   } else if (s1 > s2) {
     winners = [{ player: state.players[0], bestAct: bestAct1, score: s1 }];
     headline = 'CYCLE CHAMPION: AQUA (PLAYER 1)!';
@@ -497,7 +512,7 @@ function showVictory() {
     headline,
     scoreLine: twoP
       ? `Total Soul Score: Aqua ${s1} pts  vs  Rose ${s2} pts`
-      : `Total Soul Score: ${s1} pts`,
+      : `Total Soul Score: ${soloIdx === 0 ? s1 : s2} pts`,
     formulaLine: 'Score = Flowers×3 + Treats×1 + Predators×4 + Evolutions×3 + Revives×5',
   };
 
@@ -510,13 +525,17 @@ function showVictory() {
           <span class="winner-pill ${a.winnerClass}">${a.winnerLabel}</span>
         </div>
         <div class="compare-rows">
-          <div class="compare-row" data-p="0">
-            <span style="color:#62f5ff;font-weight:800">● Aqua</span>
-            <div class="compare-bar-bg"><div class="compare-bar-fill p1"></div></div>
-            <span class="compare-val" style="color:#62f5ff">0</span>
-          </div>
           ${
-            twoP
+            twoP || soloIdx === 0
+              ? `<div class="compare-row" data-p="0">
+                   <span style="color:#62f5ff;font-weight:800">● Aqua</span>
+                   <div class="compare-bar-bg"><div class="compare-bar-fill p1"></div></div>
+                   <span class="compare-val" style="color:#62f5ff">0</span>
+                 </div>`
+              : ''
+          }
+          ${
+            twoP || soloIdx === 1
               ? `<div class="compare-row" data-p="1">
                    <span style="color:#ff77c8;font-weight:800">● Rose</span>
                    <div class="compare-bar-bg"><div class="compare-bar-fill p2"></div></div>
@@ -621,27 +640,86 @@ function updatePlaying(dt) {
   difficulty.update(dt);
   const level = state.level;
   const [p1, p2] = state.players;
+  const inps = [input.getPlayer(0), input.getPlayer(1)];
 
-  // Drop-in Player 2 anytime!
-  if (!p2.active && input.p2ActivityDetected) {
-    p2.active = true;
-    p2.resetForAct(level.act, p1.x - 20, p1.y);
-    p2.evolveTo(p1.phaseIndex, particles, sound, true);
-    p2.setBanner('Player 2 Soul Joined the Journey!', 3.2);
-    sound.playRevive();
-    particles.emit(p2.cx, p2.cy, 20, { colors: ['#ff77c8', '#ffffff'], glow: true });
+  // Instant Drop-In anytime for whichever player is currently inactive!
+  for (let i = 0; i < 2; i++) {
+    const p = state.players[i];
+    const partner = state.players[1 - i];
+    if (!p.active && partner.active && inps[i].anyPressed) {
+      p.active = true;
+      state.playerHadInputInAct[i] = true;
+      state.eggIdleTime[i] = 0;
+      p.resetForAct(level.act, partner.x - 24, partner.y);
+      p.evolveTo(partner.phaseIndex, particles, sound, true);
+      p.setBanner(`Player ${i + 1} Soul Joined the Journey!`, 3.2);
+      state.levelMaxPoints = computeLevelPossiblePoints(level, 2);
+      sound.playRevive();
+      particles.emit(p.cx, p.cy, 20, { colors: [p.palette.soulPrimary, '#ffffff'], glow: true });
+    }
+  }
+
+  // Track real player activity for smart idle-egg auto-drop
+  for (let i = 0; i < 2; i++) {
+    const p = state.players[i];
+    if (!p.active) continue;
+    const inp = inps[i];
+    const movingOrActing =
+      inp.anyPressed ||
+      Math.abs(inp.moveX) > 0.25 ||
+      Math.abs(inp.moveY) > 0.25 ||
+      inp.jump ||
+      inp.action ||
+      inp.special;
+    if (movingOrActing) {
+      state.playerHadInputInAct[i] = true;
+      state.eggIdleTime[i] = 0;
+    }
+  }
+
+  // Smart Co-op Auto-Drop: if one player hatches and starts playing while the other never plays & stays an egg,
+  // smoothly drop the idle egg so it never blocks the camera, portals, or finish sanctuary!
+  if (p1.active && p2.active) {
+    for (const [mover, egg] of [[p1, p2], [p2, p1]]) {
+      if (egg.phaseIndex === 0 && mover.phaseIndex > 0) {
+        state.eggIdleTime[egg.index] += dt;
+        const distAhead = Math.abs(mover.x - egg.x);
+        const neverTouched = !state.playerHadInputInAct[egg.index];
+        const shouldDrop =
+          (neverTouched && (distAhead >= 340 || state.eggIdleTime[egg.index] >= 6.5)) ||
+          (state.eggIdleTime[egg.index] >= 4.5 && distAhead >= 520);
+        if (shouldDrop) {
+          egg.active = false;
+          state.eggIdleTime[egg.index] = 0;
+          if (egg.index === 1) input.p2ActivityDetected = false;
+          state.levelMaxPoints = computeLevelPossiblePoints(level, 1);
+          particles.emit(egg.cx, egg.cy, 18, {
+            colors: [egg.palette.soulPrimary, '#fff3b0', '#ffffff'],
+            speedMax: 130,
+            gravity: -40,
+            glow: true,
+          });
+          particles.addText(egg.cx, egg.y - 18, `P${egg.index + 1} EGG RESTING`, egg.palette.soulPrimary, 0.95);
+          mover.setBanner(
+            `Player ${egg.index + 1} stayed an egg — Solo mode! Press any P${egg.index + 1} button to join anytime.`,
+            4.0
+          );
+          break;
+        }
+      }
+    }
   }
 
   // Pause check
-  if (input.getPlayer(0).pausePressed || input.getPlayer(1).pausePressed) {
+  if (inps[0].pausePressed || inps[1].pausePressed) {
     setMode('PAUSED');
     return;
   }
 
   // Update both players
   if (state.burrowCooldown > 0) state.burrowCooldown -= dt;
-  p1.update(dt, input.getPlayer(0), level, p2, particles, sound, difficulty);
-  p2.update(dt, input.getPlayer(1), level, p1, particles, sound, difficulty);
+  p1.update(dt, inps[0], level, p2, particles, sound, difficulty);
+  p2.update(dt, inps[1], level, p1, particles, sound, difficulty);
 
   // Check Living Secret Burrow Warps (BOTH active players must be on the hole to enter/exit!)
   const activePlayers = state.players.filter((p) => p.active);
@@ -696,12 +774,13 @@ function updatePlaying(dt) {
             glow: true,
           });
         });
+        const lead = activePlayers[0] || p1;
         if (state.inSecretRoom && level.secretRoom) {
           state.camera.x = Math.max(level.secretRoom.minX - 100, level.secretRoom.minX - (CANVAS_W - (level.secretRoom.maxX - level.secretRoom.minX)) * 0.5);
-          p1.setBanner(`✨ SECRET BURROW: ${level.secretRoom.title}! Grab the Hidden Treasures!`, 4.0);
+          lead.setBanner(`✨ SECRET BURROW: ${level.secretRoom.title}! Grab the Hidden Treasures!`, 4.0);
         } else {
           state.camera.x = Math.max(0, Math.min(level.length - CANVAS_W, b.destX - CANVAS_W * 0.35));
-          p1.setBanner('✨ Emerged Back Into the Garden!', 2.5);
+          lead.setBanner('✨ Emerged Back Into the Garden!', 2.5);
         }
         break;
       }
@@ -945,11 +1024,21 @@ document.getElementById('btn-restart-act').addEventListener('click', () => {
 });
 document.getElementById('btn-toggle-p2').addEventListener('click', () => {
   const [p1, p2] = state.players;
-  p2.active = !p2.active;
-  if (p2.active) {
-    p2.resetForAct(state.level.act, p1.x - 24, p1.y);
-    p2.evolveTo(p1.phaseIndex, particles, sound, true);
+  if (!p1.active) {
+    p1.active = true;
+    p1.resetForAct(state.level.act, p2.x - 24, p2.y);
+    p1.evolveTo(p2.phaseIndex, particles, sound, true);
+  } else {
+    p2.active = !p2.active;
+    if (p2.active) {
+      p2.resetForAct(state.level.act, p1.x - 24, p1.y);
+      p2.evolveTo(p1.phaseIndex, particles, sound, true);
+    }
   }
+  state.levelMaxPoints = computeLevelPossiblePoints(
+    state.level,
+    state.players.filter((p) => p.active).length || 1
+  );
   setMode('PLAYING');
 });
 btnToggleSound.addEventListener('click', () => {
@@ -972,7 +1061,7 @@ replayCanvas.addEventListener('click', () => {
 
 document.getElementById('btn-new-cycle').addEventListener('click', () => {
   state.cycleCount++;
-  const wasTwoP = state.players[1].active;
+  const wasTwoP = state.players[0].active && state.players[1].active;
   startJourney(wasTwoP, 0);
 });
 document.getElementById('btn-victory-title').addEventListener('click', () => setMode('TITLE'));

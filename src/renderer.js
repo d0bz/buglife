@@ -2744,7 +2744,11 @@ export class Renderer {
         ctx.font = '700 13px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#bfd6c1';
-        ctx.fillText('Player 2 — Press Any Button / Arrow', cardX + cardW / 2, cardY + 34);
+        ctx.fillText(
+          idx === 0 ? 'Player 1 — Press Any Button / WASD' : 'Player 2 — Press Any Button / Arrow',
+          cardX + cardW / 2,
+          cardY + 34
+        );
         ctx.font = '600 11px "Segoe UI", sans-serif';
         ctx.fillStyle = '#8fa892';
         ctx.fillText('to Drop In Anytime!', cardX + cardW / 2, cardY + 54);
@@ -3001,17 +3005,20 @@ export class Renderer {
       gy + 20
     );
 
+    const soloP2 = !st.twoPlayers && st.soloPlayerIndex === 1;
     ctx.textAlign = 'right';
     ctx.font = '800 11.5px "Segoe UI", sans-serif';
-    ctx.fillStyle = '#62f5ff';
-    ctx.fillText(
-      `■ Aqua: ${latest.p1Score} (${latest.p1Total})`,
-      gx + gw - (st.twoPlayers ? 148 : 14),
-      gy + 20
-    );
     if (st.twoPlayers) {
+      ctx.fillStyle = '#62f5ff';
+      ctx.fillText(`■ Aqua: ${latest.p1Score} (${latest.p1Total})`, gx + gw - 148, gy + 20);
       ctx.fillStyle = '#ff77c8';
       ctx.fillText(`■ Rose: ${latest.p2Score} (${latest.p2Total})`, gx + gw - 14, gy + 20);
+    } else if (soloP2) {
+      ctx.fillStyle = '#ff77c8';
+      ctx.fillText(`■ Rose: ${latest.p2Score} (${latest.p2Total})`, gx + gw - 14, gy + 20);
+    } else {
+      ctx.fillStyle = '#62f5ff';
+      ctx.fillText(`■ Aqua: ${latest.p1Score} (${latest.p1Total})`, gx + gw - 14, gy + 20);
     }
 
     // Plot area with 0% / 50% / 90%★ guide lines
@@ -3090,15 +3097,18 @@ export class Renderer {
         ctx.fillStyle = '#ff77c8';
         ctx.fillText(`${entry.p2Score}`, cx + colW / 2 + gap / 2, Math.max(py + 8, py + ph - h2 - 4));
       } else {
-        // 1-Player mode: Aqua column scaled cleanly to 0–100% completion!
+        // 1-Player mode: column in the active player's color (Aqua for P1, Rose for P2)!
         const colW = Math.min(38, slotW * 0.45);
         const barH = Math.max(6, (entry.pct / 100) * ph);
+        const soloColor = soloP2 ? '#ff77c8' : '#38c6d9';
+        const soloGlow = soloP2 ? '#ff77c8' : '#62f5ff';
+        const soloText = soloP2 ? '#ffb3e1' : '#9bf6ff';
         ctx.save();
         if (isLatest) {
-          ctx.shadowColor = '#62f5ff';
+          ctx.shadowColor = soloGlow;
           ctx.shadowBlur = 10 + Math.sin(time * 5) * 2;
         }
-        ctx.fillStyle = '#38c6d9';
+        ctx.fillStyle = soloColor;
         ctx.beginPath();
         ctx.roundRect(cx - colW / 2, py + ph - barH, colW, barH, [5, 5, 2, 2]);
         ctx.fill();
@@ -3106,7 +3116,7 @@ export class Renderer {
 
         ctx.textAlign = 'center';
         ctx.font = '800 10.5px "Segoe UI", sans-serif';
-        ctx.fillStyle = '#9bf6ff';
+        ctx.fillStyle = soloText;
         ctx.fillText(`${entry.pct}%`, cx, Math.max(py + 9, py + ph - barH - 5));
       }
 
