@@ -665,15 +665,18 @@ function updatePlaying(dt) {
         }
       }
       if (triggered) {
-        state.burrowCooldown = 1.1;
+        state.burrowCooldown = b.isExit ? 1.6 : 1.1;
         state.inSecretRoom = !b.isExit;
         sound.playEvolve();
         activePlayers.forEach((p, idx) => {
-          p.x = b.destX + idx * 46;
+          const offset = b.isExit
+            ? (idx - (activePlayers.length - 1) * 0.5) * 32
+            : idx * 46;
+          p.x = b.destX + offset;
           p.y = b.destY - p.h;
           p.vx = 0;
-          p.vy = b.isExit ? -360 : -120;
-          p.invulnTimer = Math.max(p.invulnTimer, 1.0);
+          p.vy = b.isExit ? -340 : -120;
+          p.invulnTimer = Math.max(p.invulnTimer, 1.2);
           particles.emit(p.cx, p.cy, 22, {
             colors: ['#ffe066', p.palette.soulPrimary, '#ffffff'],
             speedMax: 210,

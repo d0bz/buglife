@@ -238,10 +238,9 @@ function enrichLevelArchitectureAndSecrets(level) {
   );
   level.flowers.push(makeFlower(roomMinX + 565, G, '#ffe066'));
 
-  // Safe return landing spot ahead in the main level!
-  const returnX = Math.min(level.length - 750, Math.round(entX + 680));
-  const returnSolid = level.solids.find((s) => s.x <= returnX && s.x + s.w >= returnX + 60);
-  const safeReturnX = returnSolid ? returnX : (level.solids.find((s) => s.x > entX + 250 && s.x < level.length - 500)?.x + 120) || (entX + 120);
+  // Return directly out of the exact same portal where the players entered!
+  const returnX = entX + 14;
+  const returnY = hostPlat.y - 4;
 
   level.burrows.push(
     {
@@ -266,8 +265,8 @@ function enrichLevelArchitectureAndSecrets(level) {
       style: burrowMeta.style,
       label: 'Return to Garden',
       isExit: true,
-      destX: safeReturnX,
-      destY: G - 120,
+      destX: returnX,
+      destY: returnY,
       used: false,
     }
   );
