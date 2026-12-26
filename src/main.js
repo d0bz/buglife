@@ -643,28 +643,40 @@ function updatePlaying(dt) {
   p1.update(dt, input.getPlayer(0), level, p2, particles, sound, difficulty);
   p2.update(dt, input.getPlayer(1), level, p1, particles, sound, difficulty);
 
-  // Check Living Secret Burrow Warps (Original nature-themed Mario secret bonus chambers!)
+  // Check Living Secret Burrow Warps (BOTH active players must be on the hole to enter/exit!)
   const activePlayers = state.players.filter((p) => p.active);
-  if (state.burrowCooldown <= 0 && level.burrows && level.burrows.length > 0) {
+  if (level.burrows && level.burrows.length > 0) {
     for (const b of level.burrows) {
+      b.arrivedCount = 0;
+      b.requiredCount = activePlayers.length;
+      b.waitingFor = [];
+      if (state.burrowCooldown > 0) continue;
       if (b.isExit && !state.inSecretRoom) continue;
       if (!b.isExit && state.inSecretRoom) continue;
-      let triggered = false;
-      for (const p of activePlayers) {
-        if (p.isSoul) continue;
-        const near =
-          p.x + p.w > b.x - 14 &&
-          p.x < b.x + b.w + 14 &&
-          p.y + p.h > b.y - 12 &&
-          p.y < b.y + b.h + 18;
-        if (!near) continue;
-        const inp = input.getPlayer(p.index);
-        if (b.isExit || inp.moveY > 0.45 || inp.actionPressed) {
-          triggered = true;
-          break;
-        }
-      }
-      if (triggered) {
+
+      const isAtBurrow = (p) =>
+        p.x + p.w > b.x - 28 &&
+        p.x < b.x + b.w + 28 &&
+        p.y + p.h > b.y - 16 &&
+        p.y < b.y + b.h + 20;
+
+      const atBurrow = activePlayers.filter((p) => !p.isSoul && isAtBurrow(p));
+      b.arrivedCount = atBurrow.length;
+      b.waitingFor = activePlayers
+        .filter((p) => p.isSoul || !isAtBurrow(p))
+        .map((p) => `P${p.index + 1}`);
+
+      // Require ALL active players on the portal hole before warping!
+      if (activePlayers.length === 0 || atBurrow.length < activePlayers.length) continue;
+
+      const pressedEnter =
+        b.isExit ||
+        atBurrow.some((p) => {
+          const inp = input.getPlayer(p.index);
+          return inp.moveY > 0.45 || inp.actionPressed;
+        });
+
+      if (pressedEnter) {
         state.burrowCooldown = b.isExit ? 1.6 : 1.1;
         state.inSecretRoom = !b.isExit;
         sound.playEvolve();

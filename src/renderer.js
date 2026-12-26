@@ -174,11 +174,26 @@ export class Renderer {
       ctx.arc(0, 4, 10, time * 4, time * 4 + Math.PI * 1.35);
       ctx.stroke();
 
-      // Subtle prompt above portal
+      // Subtle prompt above portal (+ co-op waiting indicator when 1/2 players is on the hole!)
       ctx.font = '800 11px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = b.isExit ? '#72efdd' : '#fff3b0';
       ctx.fillText(b.isExit ? '✨ Exit Portal' : `↓ ${b.label}`, 0, -32);
+
+      if (b.requiredCount > 1 && b.arrivedCount > 0 && b.arrivedCount < b.requiredCount) {
+        const waitColor = b.waitingFor?.[0] === 'P2' ? '#ff77c8' : '#62f5ff';
+        ctx.font = '800 12px "Segoe UI", sans-serif';
+        ctx.fillStyle = waitColor;
+        ctx.fillText(
+          `Waiting for ${b.waitingFor.join(' & ')}! (${b.arrivedCount}/${b.requiredCount})`,
+          0,
+          -48 - Math.sin(time * 6) * 2
+        );
+      } else if (b.requiredCount > 1 && b.arrivedCount >= b.requiredCount && !b.isExit) {
+        ctx.font = '800 12px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#ffe066';
+        ctx.fillText('↓ Press Down / Action Together! (2/2)', 0, -48 - Math.sin(time * 6) * 2);
+      }
       ctx.restore();
     }
   }
