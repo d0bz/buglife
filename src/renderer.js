@@ -8,12 +8,16 @@ export class Renderer {
 
   renderGame(state) {
     const { ctx } = this;
-    const { level, players, particles, camera, time, runElapsed, mode, soulTransfer, difficulty, screenBlocked } = state;
+    const { level, players, particles, camera, time, runElapsed, mode, soulTransfer, difficulty, screenBlocked, inSecretRoom } = state;
 
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 1. Sky & Parallax Backdrop
-    this._drawBackdrop(ctx, level, camera.x, time);
+    // 1. Sky & Parallax Backdrop (or Cozy Secret Burrow Chamber Backdrop!)
+    if (inSecretRoom && level.secretRoom) {
+      this._drawSecretRoomBackdrop(ctx, level, time);
+    } else {
+      this._drawBackdrop(ctx, level, camera.x, time);
+    }
 
     // 2. World space
     ctx.save();
@@ -24,6 +28,7 @@ export class Renderer {
     this._drawSolids(ctx, level);
     this._drawPlatforms(ctx, level);
     this._drawBouncers(ctx, level);
+    this._drawBurrows(ctx, level, time);
     this._drawShrines(ctx, level, time);
     this._drawCheckpoints(ctx, level, time);
     this._drawFlowers(ctx, level, time);
@@ -31,6 +36,7 @@ export class Renderer {
     this._drawGoal(ctx, level, time);
     this._drawFoods(ctx, level, time);
     this._drawEnemies(ctx, level, time);
+    this._drawEnemyShots(ctx, level);
 
     // Projectiles & Players (skip drawing players on Title backdrop)
     if (mode !== 'TITLE') {
@@ -64,6 +70,134 @@ export class Renderer {
     // 6. Soul Reincarnation Cinematic Overlay
     if (mode === 'SOUL_TRANSFER' && soulTransfer) {
       this._drawSoulTransfer(ctx, soulTransfer, players, time);
+    }
+  }
+
+  _drawSecretRoomBackdrop(ctx, level, time) {
+    // Cozy glowing subterranean root / crystal bonus chamber!
+    const bg = ctx.createRadialGradient(CANVAS_W / 2, CANVAS_H * 0.45, 40, CANVAS_W / 2, CANVAS_H * 0.5, CANVAS_W * 0.72);
+    bg.addColorStop(0, '#27453e');
+    bg.addColorStop(0.55, '#132528');
+    bg.addColorStop(1, '#080e14');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // Organic curved root/stone vault arches
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 224, 125, 0.14)';
+    ctx.lineWidth = 18;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(CANVAS_W / 2, CANVAS_H + 40, 290 + i * 145, Math.PI, 0);
+      ctx.stroke();
+    }
+    // Floating golden fireflies
+    for (let i = 0; i < 32; i++) {
+      const fx = ((i * 157 + Math.sin(time * 1.4 + i) * 35) % CANVAS_W + CANVAS_W) % CANVAS_W;
+      const fy = 90 + ((i * 83 + Math.cos(time * 1.1 + i) * 20) % 460);
+      ctx.fillStyle = i % 2 === 0 ? '#ffe066' : '#72efdd';
+      ctx.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(time * 3 + i));
+      ctx.beginPath();
+      ctx.arc(fx, fy, 3 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Chamber Banner
+    ctx.textAlign = 'center';
+    ctx.font = '800 18px "Segoe UI", sans-serif';
+    ctx.fillStyle = '#ffe58f';
+    ctx.fillText(`✦ SECRET CHAMBER: ${level.secretRoom.title.toUpperCase()} ✦`, CANVAS_W / 2, 108);
+    ctx.restore();
+  }
+
+  _drawBurrows(ctx, level, time) {
+    if (!level.burrows) return;
+    for (const b of level.burrows) {
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const pulse = 0.85 + 0.15 * Math.sin(time * 5);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Soft magic aura
+      const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 46 * pulse);
+      aura.addColorStop(0, b.isExit ? 'rgba(114, 239, 221, 0.72)' : 'rgba(255, 224, 102, 0.65)');
+      aura.addColorStop(1, 'rgba(255, 224, 102, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Organic portal frame (NO pipes — living nature doorway!)
+      if (b.style === 'honeyVault') {
+        ctx.fillStyle = '#d48a1f';
+        this._hex(ctx, 0, 0, 29);
+        ctx.fill();
+        ctx.strokeStyle = '#ffe066';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else if (b.style === 'lotusWhirl') {
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + time * 1.1;
+          ctx.fillStyle = i % 2 === 0 ? '#72efdd' : '#ff8fab';
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(a) * 20, Math.sin(a) * 16, 12, 7, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (b.style === 'roseArch' || b.style === 'silkTunnel') {
+        ctx.strokeStyle = b.style === 'roseArch' ? '#e63946' : '#e0fbfc';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(0, 6, 26, Math.PI, 0);
+        ctx.stroke();
+      } else {
+        // Hollow Oak Knot / Sand Burrow / Moss Grotto arch
+        ctx.fillStyle = b.style === 'sandBurrow' ? '#b5651d' : b.style === 'mossGrotto' ? '#3a7d44' : '#5c3a21';
+        ctx.beginPath();
+        ctx.ellipse(0, 4, 30, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#95d5b2';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      // Swirling dark-gold inner portal spiral!
+      ctx.fillStyle = '#0c1821';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 17, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = b.isExit ? '#72efdd' : '#ffe066';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 4, 10, time * 4, time * 4 + Math.PI * 1.35);
+      ctx.stroke();
+
+      // Subtle prompt above portal
+      ctx.font = '800 11px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = b.isExit ? '#72efdd' : '#fff3b0';
+      ctx.fillText(b.isExit ? '✨ Exit Portal' : `↓ ${b.label}`, 0, -32);
+      ctx.restore();
+    }
+  }
+
+  _drawEnemyShots(ctx, level) {
+    if (!level.enemyShots) return;
+    for (const s of level.enemyShots) {
+      ctx.save();
+      ctx.fillStyle = s.color || '#ff4d6d';
+      ctx.shadowColor = s.color || '#ff4d6d';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius || 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -1183,6 +1317,26 @@ export class Renderer {
         ctx.shadowBlur = 8;
         ctx.beginPath();
         ctx.ellipse(0, 0, 12, 7, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (f.kind === 'goldenDrop') {
+        // Gleaming Hidden +3 pt Star-Crystal!
+        const spin = Math.sin(time * 5 + f.bobOffset) * 0.25;
+        ctx.rotate(spin);
+        ctx.fillStyle = '#ffe066';
+        ctx.shadowColor = '#ffe066';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const r = i % 2 === 0 ? 14 : 6;
+          const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
         ctx.fill();
       } else if (f.kind === 'heart') {
         ctx.fillStyle = '#ff4d6d';
@@ -2794,7 +2948,8 @@ export class Renderer {
     ctx.restore();
   }
 
-  // Clean, instantly-readable starlight progress bar-chart (0%–100% per bug + 90% ★ Award line)
+  // Clean starlight progress bar-chart: ONLY played levels (zero future unplayed bugs!),
+  // with separate matching player-colored columns (Aqua for P1, Rose for P2) + 90%★ Mastery line!
   _drawTransitionGraph(ctx, st, alpha, time) {
     const hist = st.history;
     const latest = hist[hist.length - 1];
@@ -2803,20 +2958,17 @@ export class Renderer {
       'Mosquito', 'Bird', 'Scorpion', 'Snail', 'Hopper', 'Dragonfly',
     ];
 
-    // Show completed acts + up to 4 upcoming faint slots (centered cleanly)
-    const firstAct = hist[0].actIndex;
-    const totalSlots = Math.min(12 - firstAct, Math.max(6, hist.length + 2));
-
-    const gw = 640;
-    const gh = 132;
+    const playedCount = hist.length;
+    const gw = Math.min(720, Math.max(420, 170 + playedCount * 86));
+    const gh = 136;
     const gx = CANVAS_W / 2 - gw / 2;
     const gy = CANVAS_H - gh - 44;
 
     ctx.save();
     ctx.globalAlpha = alpha * 0.92;
 
-    // Soft glass backdrop blending gently with the night veil
-    ctx.fillStyle = 'rgba(8, 16, 26, 0.54)';
+    // Soft glass backdrop blending gently into the starry transition
+    ctx.fillStyle = 'rgba(8, 16, 26, 0.56)';
     ctx.beginPath();
     ctx.roundRect(gx, gy, gw, gh, 14);
     ctx.fill();
@@ -2824,32 +2976,35 @@ export class Renderer {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Header: Clear title + running totals
+    // Header: Played act % + player-colored running totals
     ctx.textAlign = 'left';
     ctx.font = '700 11.5px "Segoe UI", sans-serif';
     ctx.fillStyle = 'rgba(220, 240, 228, 0.9)';
-    ctx.fillText(`LEVEL PROGRESS • ${shortNames[latest.actIndex]?.toUpperCase() || `ACT ${latest.roman}`}: ${latest.pct}%`, gx + 16, gy + 20);
+    ctx.fillText(
+      `PLAYED LEVELS • ${shortNames[latest.actIndex]?.toUpperCase() || `ACT ${latest.roman}`}: ${latest.pct}%`,
+      gx + 14,
+      gy + 20
+    );
 
     ctx.textAlign = 'right';
     ctx.font = '800 11.5px "Segoe UI", sans-serif';
     ctx.fillStyle = '#62f5ff';
     ctx.fillText(
-      `● Aqua: +${latest.p1Score} (Total ${latest.p1Total})`,
-      gx + gw - (st.twoPlayers ? 175 : 16),
+      `■ Aqua: ${latest.p1Score} (${latest.p1Total})`,
+      gx + gw - (st.twoPlayers ? 148 : 14),
       gy + 20
     );
     if (st.twoPlayers) {
       ctx.fillStyle = '#ff77c8';
-      ctx.fillText(`● Rose: +${latest.p2Score} (Total ${latest.p2Total})`, gx + gw - 16, gy + 20);
+      ctx.fillText(`■ Rose: ${latest.p2Score} (${latest.p2Total})`, gx + gw - 14, gy + 20);
     }
 
-    // Plot area with explicit 0% / 50% / 90%★ Y-axis!
+    // Plot area with 0% / 50% / 90%★ guide lines
     const px = gx + 48;
-    const py = gy + 34;
+    const py = gy + 36;
     const pw = gw - 66;
-    const ph = gh - 60;
+    const ph = gh - 62;
 
-    // 0% baseline & 50% guide
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -2857,17 +3012,15 @@ export class Renderer {
     ctx.moveTo(px, py + ph * 0.5); ctx.lineTo(px + pw, py + ph * 0.5);
     ctx.stroke();
 
-    // Gold dashed 90% Mastery Award threshold line!
     const y90 = py + ph * 0.1;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 224, 102, 0.48)';
+    ctx.strokeStyle = 'rgba(255, 224, 102, 0.45)';
     ctx.setLineDash([5, 4]);
     ctx.beginPath();
     ctx.moveTo(px, y90); ctx.lineTo(px + pw, y90);
     ctx.stroke();
     ctx.restore();
 
-    // Y-axis labels
     ctx.textAlign = 'right';
     ctx.font = '700 10px "Segoe UI", sans-serif';
     ctx.fillStyle = 'rgba(255, 224, 102, 0.85)';
@@ -2876,74 +3029,79 @@ export class Renderer {
     ctx.fillText('50%', px - 6, py + ph * 0.5 + 3);
     ctx.fillText('0%', px - 6, py + ph + 3);
 
-    // Map completed history by actIndex for clean lookup
-    const byAct = new Map(hist.map((h) => [h.actIndex, h]));
-    const slotW = pw / totalSlots;
-    const barW = Math.min(44, slotW * 0.58);
+    // Draw ONLY the played levels — with each player's own color column!
+    const slotW = pw / Math.max(1, playedCount);
+    const maxPlayerScore = Math.max(
+      12,
+      ...hist.map((h) => Math.max(h.p1Score, st.twoPlayers ? h.p2Score : 0))
+    );
 
-    for (let s = 0; s < totalSlots; s++) {
-      const actIdx = firstAct + s;
-      const cx = px + (s + 0.5) * slotW;
-      const bx = cx - barW / 2;
-      const entry = byAct.get(actIdx);
+    hist.forEach((entry, i) => {
+      const cx = px + (i + 0.5) * slotW;
+      const isLatest = i === playedCount - 1;
 
-      if (entry) {
-        const isLatest = actIdx === latest.actIndex;
-        const totalH = Math.max(6, (entry.pct / 100) * ph);
-        const by = py + ph - totalH;
-
-        // Draw Aqua & Rose stacked proportional segments (or full Aqua in 1P)
-        const teamSum = Math.max(1, entry.p1Score + entry.p2Score);
-        const p1H = st.twoPlayers ? totalH * (entry.p1Score / teamSum) : totalH;
-        const p2H = st.twoPlayers ? totalH - p1H : 0;
+      if (st.twoPlayers) {
+        // Two side-by-side columns in exact player colors: Aqua (left) & Rose (right)!
+        const colW = Math.min(22, slotW * 0.30);
+        const gap = 4;
+        const h1 = Math.max(4, (entry.p1Score / maxPlayerScore) * ph);
+        const h2 = Math.max(4, (entry.p2Score / maxPlayerScore) * ph);
 
         ctx.save();
         if (isLatest) {
-          ctx.shadowColor = entry.mastery ? '#ffe066' : '#62f5ff';
-          ctx.shadowBlur = 10 + Math.sin(time * 5) * 3;
+          ctx.shadowColor = '#62f5ff';
+          ctx.shadowBlur = 8;
         }
-        // Aqua bottom segment
-        if (p1H > 0.5) {
-          ctx.fillStyle = entry.mastery ? '#ffe066' : '#38c6d9';
-          ctx.beginPath();
-          ctx.roundRect(bx, py + ph - p1H, barW, p1H, p2H > 0.5 ? [0, 0, 4, 4] : [5, 5, 3, 3]);
-          ctx.fill();
+        ctx.fillStyle = '#38c6d9';
+        ctx.beginPath();
+        ctx.roundRect(cx - colW - gap / 2, py + ph - h1, colW, h1, [4, 4, 2, 2]);
+        ctx.fill();
+
+        if (isLatest) {
+          ctx.shadowColor = '#ff77c8';
+          ctx.shadowBlur = 8;
         }
-        // Rose top segment (in 2P mode)
-        if (p2H > 0.5) {
-          ctx.fillStyle = '#ff77c8';
-          ctx.beginPath();
-          ctx.roundRect(bx, by, barW, p2H, [5, 5, 0, 0]);
-          ctx.fill();
-        }
+        ctx.fillStyle = '#ff77c8';
+        ctx.beginPath();
+        ctx.roundRect(cx + gap / 2, py + ph - h2, colW, h2, [4, 4, 2, 2]);
+        ctx.fill();
         ctx.restore();
 
-        // Crisp % value right above the bar!
+        // Player-colored score numbers right above each player's column!
+        ctx.textAlign = 'center';
+        ctx.font = '800 10px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#62f5ff';
+        ctx.fillText(`${entry.p1Score}`, cx - colW / 2 - gap / 2, Math.max(py + 8, py + ph - h1 - 4));
+        ctx.fillStyle = '#ff77c8';
+        ctx.fillText(`${entry.p2Score}`, cx + colW / 2 + gap / 2, Math.max(py + 8, py + ph - h2 - 4));
+      } else {
+        // 1-Player mode: Aqua column scaled cleanly to 0–100% completion!
+        const colW = Math.min(38, slotW * 0.45);
+        const barH = Math.max(6, (entry.pct / 100) * ph);
+        ctx.save();
+        if (isLatest) {
+          ctx.shadowColor = '#62f5ff';
+          ctx.shadowBlur = 10 + Math.sin(time * 5) * 2;
+        }
+        ctx.fillStyle = '#38c6d9';
+        ctx.beginPath();
+        ctx.roundRect(cx - colW / 2, py + ph - barH, colW, barH, [5, 5, 2, 2]);
+        ctx.fill();
+        ctx.restore();
+
         ctx.textAlign = 'center';
         ctx.font = '800 10.5px "Segoe UI", sans-serif';
-        ctx.fillStyle = entry.mastery ? '#ffe58f' : '#ffffff';
-        ctx.fillText(entry.mastery ? `★${entry.pct}%` : `${entry.pct}%`, cx, Math.max(py + 9, by - 5));
-      } else {
-        // Upcoming level faint outline slot
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(bx, py + ph - 10, barW, 10, 3);
-        ctx.fill();
-        ctx.stroke();
+        ctx.fillStyle = '#9bf6ff';
+        ctx.fillText(`${entry.pct}%`, cx, Math.max(py + 9, py + ph - barH - 5));
       }
 
-      // Bug short name along bottom axis
+      // Bug short name + gold ★ crown if 90%+ mastered!
       ctx.textAlign = 'center';
-      ctx.font = entry ? '700 10.5px "Segoe UI", sans-serif' : '600 10px "Segoe UI", sans-serif';
-      ctx.fillStyle = entry
-        ? entry.actIndex === latest.actIndex
-          ? '#fff3b0'
-          : 'rgba(220, 240, 228, 0.85)'
-        : 'rgba(180, 204, 194, 0.42)';
-      ctx.fillText(shortNames[actIdx] || `Act ${actIdx + 1}`, cx, gy + gh - 8);
-    }
+      ctx.font = isLatest ? '800 11px "Segoe UI", sans-serif' : '700 10.5px "Segoe UI", sans-serif';
+      ctx.fillStyle = entry.mastery ? '#ffe066' : isLatest ? '#fff3b0' : 'rgba(220, 240, 228, 0.85)';
+      const name = shortNames[entry.actIndex] || `Act ${entry.roman}`;
+      ctx.fillText(entry.mastery ? `★ ${name}` : name, cx, gy + gh - 8);
+    });
 
     ctx.restore();
   }

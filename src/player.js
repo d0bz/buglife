@@ -393,9 +393,14 @@ export class Player {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // World bounds
-    if (this.x < 20) { this.x = 20; this.vx = 0; }
-    if (this.x + this.w > level.length - 20) { this.x = level.length - 20 - this.w; this.vx = 0; }
+    // World bounds (supports both main level AND isolated Secret Burrow Bonus Chamber!)
+    if (level.secretRoom && this.x >= level.secretRoom.minX - 80) {
+      if (this.x < level.secretRoom.minX + 10) { this.x = level.secretRoom.minX + 10; this.vx = 0; }
+      if (this.x + this.w > level.secretRoom.maxX - 10) { this.x = level.secretRoom.maxX - 10 - this.w; this.vx = 0; }
+    } else {
+      if (this.x < 20) { this.x = 20; this.vx = 0; }
+      if (this.x + this.w > level.length - 20) { this.x = level.length - 20 - this.w; this.vx = 0; }
+    }
 
     // --- Collisions ---
     this.onGround = false;
@@ -494,8 +499,27 @@ export class Player {
         if (f.kind === 'heart') {
           this.hp = Math.min(this.maxHp, this.hp + 1);
           sound.playRevive();
-    if (sound.rumble) sound.rumble(this.index, [20, 25, 35]);
+          if (sound.rumble) sound.rumble(this.index, [20, 25, 35]);
           particles.addText(f.x, f.y - 12, '+1 HEART', '#ff758f', 1.0);
+        } else if (f.kind === 'goldenDrop') {
+          this.stats.foodsEaten += 3;
+          this.addActScore(3);
+          this.phaseProgress += 2;
+          this.flightFuel = Math.min(ph.maxFlightFuel || 1.0, this.flightFuel + 0.65);
+          sound.playEvolve();
+          if (sound.rumble) sound.rumble(this.index, [18, 22, 32]);
+          particles.emit(f.x, f.y, 18, {
+            colors: ['#ffe066', '#ffffff', this.palette.soulPrimary],
+            speedMax: 195,
+            shape: 'spark',
+            glow: true,
+          });
+          particles.addText(f.x, f.y - 16, 'HIDDEN ★ +3!', '#ffe58f', 1.15);
+          if (!isEggPhase && !isChrysalis && this.phaseIndex < this.act.phases.length - 1) {
+            if (this.phaseProgress >= ph.threshold) {
+              this.evolveTo(this.phaseIndex + 1, particles, sound);
+            }
+          }
         } else {
           this.stats.foodsEaten++;
           this.addActScore(1);

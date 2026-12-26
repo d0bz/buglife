@@ -73,6 +73,9 @@ export function buildLevel(actIndex, difficulty = null) {
     checkpoints: [],
     shrines: [],      // metamorphosis milestones
     enemies: [],
+    enemyShots: [],
+    burrows: [],      // organic Mario-style secret portal entrances & exits
+    secretRoom: null, // isolated underground/canopy bonus chamber { minX, maxX, title, style }
     decor: [],        // background/foreground trees, mushrooms, flowers, hives
     goal: { x: act.levelLength - 260, y: GROUND_Y - 120, w: 120, h: 120, reached: false, title: '' },
     spawn: { x: 140, y: GROUND_Y },
@@ -94,14 +97,219 @@ export function buildLevel(actIndex, difficulty = null) {
   else if (actIndex === 10) populateGrasshopperAct(level);
   else populateDragonflyAct(level);
 
-  // Apply fluent adaptive boss HP scaling
-  if (difficulty && level.boss) {
-    const adjusted = Math.max(3, Math.min(8, level.boss.maxHp + difficulty.bossHpBonus));
-    level.boss.hp = adjusted;
-    level.boss.maxHp = adjusted;
+  // 1. Add distinct architectural variations, hidden +3pt treasures & Living Secret Burrow Bonus Chamber!
+  enrichLevelArchitectureAndSecrets(level);
+
+  // 2. Apply noticeable adaptive difficulty: boss HP scaling + extra dynamic patrols!
+  if (difficulty) {
+    if (level.boss) {
+      const adjusted = Math.max(3, Math.min(9, level.boss.maxHp + difficulty.bossHpBonus));
+      level.boss.hp = adjusted;
+      level.boss.maxHp = adjusted;
+    }
+    spawnAdaptiveExtraPatrols(level, difficulty.extraEnemiesCount);
   }
 
   return level;
+}
+
+function enrichLevelArchitectureAndSecrets(level) {
+  const G = GROUND_Y;
+  const id = level.act.id;
+
+  // --- Distinct Level Layouts & Hidden Secret Stashes ---
+  const highSkyActs = new Set(['bird', 'dragonfly', 'spider']);
+  const ridgeActs = new Set(['bee', 'branch', 'scorpion', 'grasshopper']);
+  const marshActs = new Set(['frog', 'mosquito']);
+
+  if (highSkyActs.has(id)) {
+    // High multi-tier sky islands with hidden golden treasures way up in the clouds!
+    const style = id === 'bird' ? 'cloud' : id === 'spider' ? 'webBridge' : 'crystalRock';
+    level.platforms.push(
+      { x: 1120, y: G - 340, w: 170, h: 20, style },
+      { x: 2680, y: G - 375, w: 190, h: 20, style },
+      { x: 4040, y: G - 395, w: 180, h: 20, style }
+    );
+    level.updrafts.push({ x: 2540, y: G - 490, w: 110, h: 490, strength: 940 });
+    level.foods.push(
+      makeFood(1205, G - 385, 'goldenDrop', 3),
+      makeFood(2775, G - 420, 'goldenDrop', 3),
+      makeFood(4130, G - 440, 'goldenDrop', 3)
+    );
+  } else if (ridgeActs.has(id)) {
+    // Elevated canyon ridges / stepped cliff ledges with secret treasures tucked high & low!
+    const style = id === 'bee' ? 'wax' : id === 'scorpion' ? 'sandstone' : id === 'grasshopper' ? 'wheat' : 'branch';
+    level.solids.push(
+      { x: 1620, y: G - 78, w: 220, h: 78, style },
+      { x: 3060, y: G - 92, w: 240, h: 92, style }
+    );
+    level.platforms.push(
+      { x: 1650, y: G - 330, w: 150, h: 20, style },
+      { x: 3820, y: G - 355, w: 165, h: 20, style }
+    );
+    level.foods.push(
+      makeFood(1725, G - 375, 'goldenDrop', 3),
+      makeFood(3180, G - 132, 'goldenDrop', 3),
+      makeFood(3900, G - 395, 'goldenDrop', 3)
+    );
+  } else if (marshActs.has(id)) {
+    // Stepping-stone spring bounce chains with hidden treasures floating high above the apex!
+    level.bouncers.push(
+      { x: 1820, y: G - 34, w: 66, h: 34, power: 830, style: 'lotusPad', squash: 0 },
+      { x: 3260, y: G - 34, w: 66, h: 34, power: 840, style: 'lotusPad', squash: 0 }
+    );
+    level.foods.push(
+      makeFood(1853, G - 345, 'goldenDrop', 3),
+      makeFood(3293, G - 360, 'goldenDrop', 3),
+      makeFood(4480, G - 350, 'goldenDrop', 3)
+    );
+  } else {
+    // Cozy Secret Canopy Alcoves (Butterfly, Ladybug, Snail)
+    const style = id === 'ladybug' ? 'roseLeaf' : 'leaf';
+    level.platforms.push(
+      { x: 940, y: G - 315, w: 155, h: 20, style },
+      { x: 2820, y: G - 345, w: 165, h: 20, style },
+      { x: 4320, y: G - 355, w: 160, h: 20, style }
+    );
+    level.foods.push(
+      makeFood(1015, G - 360, 'goldenDrop', 3),
+      makeFood(2900, G - 390, 'goldenDrop', 3),
+      makeFood(4400, G - 400, 'goldenDrop', 3)
+    );
+  }
+
+  // --- Original Nature-Themed "Secret Burrow" (Super Mario Warp-Pipe Alternative!) ---
+  const burrowMeta = {
+    butterfly: { style: 'treeKnot', label: 'Hollow Oak Knot', chamber: 'Sunlit Root Vault' },
+    bee: { style: 'honeyVault', label: 'Royal Honey Cell', chamber: 'Golden Honeycomb Vault' },
+    branch: { style: 'treeKnot', label: 'Ancient Bark Hollow', chamber: 'Heartwood Sanctuary' },
+    frog: { style: 'lotusWhirl', label: 'Lotus Whirlpool', chamber: 'Crystal Pond Grotto' },
+    ladybug: { style: 'roseArch', label: 'Rose-Thorn Arch', chamber: 'Secret Petal Bower' },
+    spider: { style: 'silkTunnel', label: 'Silver Silk Funnel', chamber: 'Dewdrop Silk Cavern' },
+    mosquito: { style: 'lotusWhirl', label: 'Lantern Reed Hollow', chamber: 'Misty Firefly Hollow' },
+    bird: { style: 'treeKnot', label: 'Cloud Pine Nest-Hole', chamber: 'Sky Feather Roost' },
+    scorpion: { style: 'sandBurrow', label: 'Amber Sand Burrow', chamber: 'Hidden Oasis Cavern' },
+    snail: { style: 'mossGrotto', label: 'Mossy Shell Grotto', chamber: 'Raindrop Crystal Cave' },
+    grasshopper: { style: 'treeKnot', label: 'Harvest Hay Burrow', chamber: 'Golden Grain Den' },
+    dragonfly: { style: 'lotusWhirl', label: 'Waterfall Mist Portal', chamber: 'Prism Waterfall Cavern' },
+  }[id] || { style: 'treeKnot', label: 'Secret Hollow', chamber: 'Hidden Sanctuary' };
+
+  // Pick a reachable mid-level platform for the Secret Burrow entrance!
+  const midPlats = level.platforms.filter((p) => p.x >= 1650 && p.x <= 2850 && p.y >= G - 260);
+  const hostPlat = midPlats[0] || { x: 2050, y: G - 135, w: 165 };
+  const entX = hostPlat.x + hostPlat.w * 0.5 - 32;
+  const entY = hostPlat.y - 54;
+
+  // Build isolated Secret Bonus Chamber past the end of the main level!
+  const roomMinX = level.length + 520;
+  const roomW = 1080;
+  const roomMaxX = roomMinX + roomW;
+  const chamberStyle = level.solids[0]?.style || 'meadow';
+
+  level.secretRoom = {
+    minX: roomMinX,
+    maxX: roomMaxX,
+    title: burrowMeta.chamber,
+    style: burrowMeta.style,
+  };
+
+  // Secret chamber solid floor + walls + bonus platforms & bouncers
+  level.solids.push({ x: roomMinX - 40, y: G, w: roomW + 80, h: 160, style: chamberStyle });
+  const pStyle = level.platforms[0]?.style || 'leaf';
+  level.platforms.push(
+    { x: roomMinX + 190, y: G - 115, w: 200, h: 20, style: pStyle },
+    { x: roomMinX + 450, y: G - 210, w: 230, h: 20, style: pStyle },
+    { x: roomMinX + 730, y: G - 115, w: 190, h: 20, style: pStyle }
+  );
+  level.bouncers.push(
+    { x: roomMinX + 110, y: G - 34, w: 64, h: 34, power: 760, style: 'mushroom', squash: 0 },
+    { x: roomMinX + 695, y: G - 34, w: 64, h: 34, power: 760, style: 'mushroom', squash: 0 }
+  );
+
+  // Rich stash of hidden +3 pt Golden Treasures + Heart + Secret Blossom inside!
+  level.foods.push(
+    makeFood(roomMinX + 240, G - 160, 'goldenDrop', 3),
+    makeFood(roomMinX + 330, G - 160, 'goldenDrop', 3),
+    makeFood(roomMinX + 510, G - 260, 'goldenDrop', 3),
+    makeFood(roomMinX + 565, G - 285, 'goldenDrop', 3),
+    makeFood(roomMinX + 620, G - 260, 'goldenDrop', 3),
+    makeFood(roomMinX + 820, G - 160, 'goldenDrop', 3),
+    makeFood(roomMinX + 565, G - 350, 'heart', 1)
+  );
+  level.flowers.push(makeFlower(roomMinX + 565, G, '#ffe066'));
+
+  // Safe return landing spot ahead in the main level!
+  const returnX = Math.min(level.length - 750, Math.round(entX + 680));
+  const returnSolid = level.solids.find((s) => s.x <= returnX && s.x + s.w >= returnX + 60);
+  const safeReturnX = returnSolid ? returnX : (level.solids.find((s) => s.x > entX + 250 && s.x < level.length - 500)?.x + 120) || (entX + 120);
+
+  level.burrows.push(
+    {
+      id: 'enter_secret',
+      x: entX,
+      y: entY,
+      w: 64,
+      h: 54,
+      style: burrowMeta.style,
+      label: burrowMeta.label,
+      isExit: false,
+      destX: roomMinX + 90,
+      destY: G - 60,
+      used: false,
+    },
+    {
+      id: 'exit_secret',
+      x: roomMaxX - 130,
+      y: G - 68,
+      w: 68,
+      h: 68,
+      style: burrowMeta.style,
+      label: 'Return to Garden',
+      isExit: true,
+      destX: safeReturnX,
+      destY: G - 120,
+      used: false,
+    }
+  );
+}
+
+function spawnAdaptiveExtraPatrols(level, extraCount) {
+  if (!extraCount || extraCount <= 0) return;
+  const G = GROUND_Y;
+  const actPools = {
+    butterfly: ['wasp', 'beetle', 'sparrow'],
+    bee: ['hornet', 'mite', 'wasp'],
+    branch: ['frog', 'mantis', 'sparrow'],
+    frog: ['dragonfly', 'heron', 'beetle'],
+    ladybug: ['ant', 'wasp', 'gardenSpider'],
+    spider: ['bat', 'wasp', 'beetle'],
+    mosquito: ['dragonfly', 'bat', 'frog'],
+    bird: ['crow', 'hawk', 'wasp'],
+    scorpion: ['desertBeetle', 'sandViper', 'hawk'],
+    snail: ['frog', 'crow', 'beetle'],
+    grasshopper: ['mantis', 'sparrow', 'beetle'],
+    dragonfly: ['wasp', 'heron', 'hawk'],
+  };
+  const pool = actPools[level.act.id] || ['wasp', 'beetle'];
+
+  for (let i = 0; i < extraCount; i++) {
+    const type = pool[i % pool.length];
+    const frac = 0.22 + ((i + 0.5) / (extraCount + 0.5)) * 0.62;
+    const x = Math.round(level.length * frac);
+    const isFlying = ['wasp', 'hornet', 'sparrow', 'dragonfly', 'heron', 'bat', 'crow', 'hawk'].includes(type);
+    if (isFlying) {
+      const y = G - 190 - (i % 3) * 65;
+      level.enemies.push(createEnemy(type, x, y, Math.max(450, x - 260), Math.min(level.length - 500, x + 260)));
+    } else {
+      // Snap ground patrol safely onto a solid segment
+      const solid = level.solids.find((s) => s.x < level.length && s.x + 80 <= x && s.x + s.w - 80 >= x);
+      if (solid) {
+        level.enemies.push(createEnemy(type, x, solid.y, solid.x + 40, solid.x + solid.w - 40));
+      } else {
+        level.enemies.push(createEnemy('wasp', x, G - 220, Math.max(450, x - 220), Math.min(level.length - 500, x + 220)));
+      }
+    }
+  }
 }
 
 // =====================================================================

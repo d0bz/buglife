@@ -46,12 +46,41 @@ export function createEnemy(type, x, y, minX, maxX) {
     hurtTimer: 0,
     animT: Math.random() * 10,
     lungeTimer: 0,
+    shootTimer: 1.5 + Math.random() * 1.8,
     facing: 1,
   };
 }
 
 export function updateEnemies(level, players, dt, particles, sound, difficulty = null) {
   const spdMult = difficulty ? difficulty.enemySpeedMult : 1.0;
+  const swoopActive = difficulty ? difficulty.enemiesSwoopAtPlayers : false;
+  const shootActive = difficulty ? difficulty.enemiesShootSpikes : false;
+  const shootCd = difficulty ? difficulty.enemyShootCooldown : 2.8;
+
+  if (!level.enemyShots) level.enemyShots = [];
+
+  // Update active enemy projectiles (thorn / stinger bolts at Fierce+ difficulty!)
+  for (let i = level.enemyShots.length - 1; i >= 0; i--) {
+    const s = level.enemyShots[i];
+    s.life -= dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    if (s.life <= 0) {
+      level.enemyShots.splice(i, 1);
+      continue;
+    }
+    let hitPlayer = false;
+    for (const p of players) {
+      if (!p.active || p.isSoul || p.shellTucked || p.camouflaged) continue;
+      if (Math.hypot(p.cx - s.x, p.cy - s.y) < 20) {
+        p.takeDamage(1, Math.sign(s.vx) || 1, particles, sound, difficulty);
+        hitPlayer = true;
+        break;
+      }
+    }
+    if (hitPlayer) level.enemyShots.splice(i, 1);
+  }
+
   for (const e of level.enemies) {
     if (!e.alive) continue;
     e.animT += dt;
@@ -77,9 +106,8 @@ export function updateEnemies(level, players, dt, particles, sound, difficulty =
     }
 
     if (e.isBoss) {
-      // Giant Hornet Scout: swoops toward players in arena, retreats when hurt
-      const patrolCenter = (e.minX + e.maxX) / 2;
-      if (target && bestDist < 520) {
+      // Giant Boss: swoops toward players in arena, fires stinger bolts at higher difficulty!
+      if (target && bestDist < 540) {
         const tx = Math.max(e.minX, Math.min(e.maxX, target.cx - e.w / 2));
         const ty = Math.max(210, Math.min(level.groundY - 120, target.cy - 65 + Math.sin(e.animT * 3.2) * 55));
         const dx = tx - e.x;
@@ -87,6 +115,23 @@ export function updateEnemies(level, players, dt, particles, sound, difficulty =
         const dist = Math.hypot(dx, dy) || 1;
         e.vx = (dx / dist) * e.speed * spdMult;
         e.vy = (dy / dist) * e.speed * spdMult;
+
+        if (shootActive) {
+          e.shootTimer -= dt;
+          if (e.shootTimer <= 0) {
+            e.shootTimer = shootCd * 0.85;
+            const ang = Math.atan2(target.cy - (e.y + e.h / 2), target.cx - (e.x + e.w / 2));
+            level.enemyShots.push({
+              x: e.x + e.w / 2,
+              y: e.y + e.h / 2,
+              vx: Math.cos(ang) * 320 * Math.min(1.35, spdMult),
+              vy: Math.sin(ang) * 320 * Math.min(1.35, spdMult),
+              radius: 7,
+              life: 2.2,
+              color: '#ff4d6d',
+            });
+          }
+        }
       } else {
         e.vx = Math.cos(e.animT * 1.4) * e.speed * spdMult;
         e.vy = Math.sin(e.animT * 2.3) * 70 * spdMult;
@@ -149,10 +194,35 @@ export function updateEnemies(level, players, dt, particles, sound, difficulty =
       e.x += e.vx * spdMult * dt;
       if (e.x < e.minX) { e.x = e.minX; e.vx = Math.abs(e.speed); }
       if (e.x > e.maxX) { e.x = e.maxX; e.vx = -Math.abs(e.speed); }
-      const amp = e.type === 'sparrow' ? 70 : 34;
+      const amp = e.type === 'sparrow' || e.type === 'hawk' ? 74 : 36;
       const freq = e.type === 'sparrow' ? 2.1 : 3.4;
-      e.y = e.baseY + Math.sin(e.animT * freq * spdMult) * amp;
+      let targetY = e.baseY + Math.sin(e.animT * freq * spdMult) * amp;
+
+      // Noticeable difficulty jump: at Lively+, flying predators actively swoop toward nearby players!
+      if (swoopActive && target && bestDist < 340) {
+        targetY = Math.max(140, Math.min(level.groundY - 40, target.cy - 18));
+        e.x += Math.sign(target.cx - (e.x + e.w / 2)) * 55 * (spdMult - 0.85) * dt;
+      }
+      e.y += (targetY - e.y) * Math.min(1, dt * 4.5);
       e.facing = e.vx >= 0 ? 1 : -1;
+
+      // At Fierce+, wasps & hornets launch dodgeable stingers!
+      if (shootActive && target && bestDist < 380 && (e.type === 'wasp' || e.type === 'hornet' || e.type === 'dragonfly')) {
+        e.shootTimer -= dt;
+        if (e.shootTimer <= 0) {
+          e.shootTimer = shootCd;
+          const ang = Math.atan2(target.cy - (e.y + e.h / 2), target.cx - (e.x + e.w / 2));
+          level.enemyShots.push({
+            x: e.x + e.w / 2,
+            y: e.y + e.h / 2,
+            vx: Math.cos(ang) * 280,
+            vy: Math.sin(ang) * 280,
+            radius: 6,
+            life: 2.0,
+            color: '#ffbe0b',
+          });
+        }
+      }
     } else {
       e.x += e.vx * spdMult * dt;
       if (e.x < e.minX) { e.x = e.minX; e.vx = Math.abs(e.speed); }

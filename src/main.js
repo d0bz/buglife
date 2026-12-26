@@ -53,7 +53,8 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'
 
 function computeLevelPossiblePoints(level, activePlayerCount) {
   const flowerPts = (level.flowers?.length || 0) * 3;
-  const foodPts = (level.foods || []).filter((f) => f.kind !== 'heart').length * 1;
+  // Exclude hearts & hidden goldenDrops from denominator so discovering hidden stashes genuinely rewards >90% mastery!
+  const foodPts = (level.foods || []).filter((f) => f.kind !== 'heart' && f.kind !== 'goldenDrop').length * 1;
   const enemyPts = (level.enemies || []).reduce((sum, e) => sum + (e.isBoss ? 8 : 4), 0);
   const evoPts = Math.max(1, (level.act.phases.length - 1)) * 3 * Math.max(1, activePlayerCount);
   return Math.max(1, flowerPts + foodPts + enemyPts + evoPts);
@@ -68,6 +69,8 @@ const state = {
   levelHistory: [],
   actStartScores: [0, 0],
   levelMaxPoints: 50,
+  inSecretRoom: false,
+  burrowCooldown: 0,
   level: buildLevel(0),
   players: [new Player(0), new Player(1)],
   particles,
@@ -101,15 +104,18 @@ function loadAct(actIndex, prebuiltLevel = null) {
   state.actIndex = actIndex;
   state.level = prebuiltLevel || buildLevel(actIndex, difficulty);
   state.screenBlocked = false;
+  state.inSecretRoom = false;
+  state.burrowCooldown = 0;
   particles.clear();
   const spawn = state.level.spawn;
   const activeCount = state.players.filter((p) => p.active).length || 1;
   state.actStartScores = [state.players[0].totalScore, state.players[1].totalScore];
   state.levelMaxPoints = computeLevelPossiblePoints(state.level, activeCount);
+  const diffNote = difficulty.level >= 1.12 ? ` • ${difficulty.label}: ${difficulty.flavorHint}` : '';
   for (const p of state.players) {
     p.resetForAct(state.level.act, spawn.x, spawn.y);
     if (p.active) {
-      p.setBanner(`${state.level.act.title} — ${p.phase.prompt}`, 5.0);
+      p.setBanner(`${state.level.act.title}${diffNote}`, 5.0);
     }
   }
   state.camera.x = 0;
@@ -505,16 +511,16 @@ function showVictory() {
         </div>
         <div class="compare-rows">
           <div class="compare-row" data-p="0">
-            <span style="color:#62f5ff;font-weight:700">Aqua (P1)</span>
+            <span style="color:#62f5ff;font-weight:800">● Aqua</span>
             <div class="compare-bar-bg"><div class="compare-bar-fill p1"></div></div>
-            <span class="compare-val">0</span>
+            <span class="compare-val" style="color:#62f5ff">0</span>
           </div>
           ${
             twoP
               ? `<div class="compare-row" data-p="1">
-                   <span style="color:#ff77c8;font-weight:700">Rose (P2)</span>
+                   <span style="color:#ff77c8;font-weight:800">● Rose</span>
                    <div class="compare-bar-bg"><div class="compare-bar-fill p2"></div></div>
-                   <span class="compare-val">0</span>
+                   <span class="compare-val" style="color:#ff77c8">0</span>
                  </div>`
               : ''
           }
@@ -633,13 +639,64 @@ function updatePlaying(dt) {
   }
 
   // Update both players
+  if (state.burrowCooldown > 0) state.burrowCooldown -= dt;
   p1.update(dt, input.getPlayer(0), level, p2, particles, sound, difficulty);
   p2.update(dt, input.getPlayer(1), level, p1, particles, sound, difficulty);
 
-  // If ALL active players became Soul Orbs -> respawn together at latest checkpoint & ease difficulty smoothly!
+  // Check Living Secret Burrow Warps (Original nature-themed Mario secret bonus chambers!)
   const activePlayers = state.players.filter((p) => p.active);
+  if (state.burrowCooldown <= 0 && level.burrows && level.burrows.length > 0) {
+    for (const b of level.burrows) {
+      if (b.isExit && !state.inSecretRoom) continue;
+      if (!b.isExit && state.inSecretRoom) continue;
+      let triggered = false;
+      for (const p of activePlayers) {
+        if (p.isSoul) continue;
+        const near =
+          p.x + p.w > b.x - 14 &&
+          p.x < b.x + b.w + 14 &&
+          p.y + p.h > b.y - 12 &&
+          p.y < b.y + b.h + 18;
+        if (!near) continue;
+        const inp = input.getPlayer(p.index);
+        if (b.isExit || inp.moveY > 0.45 || inp.actionPressed) {
+          triggered = true;
+          break;
+        }
+      }
+      if (triggered) {
+        state.burrowCooldown = 1.1;
+        state.inSecretRoom = !b.isExit;
+        sound.playEvolve();
+        activePlayers.forEach((p, idx) => {
+          p.x = b.destX + idx * 46;
+          p.y = b.destY - p.h;
+          p.vx = 0;
+          p.vy = b.isExit ? -360 : -120;
+          p.invulnTimer = Math.max(p.invulnTimer, 1.0);
+          particles.emit(p.cx, p.cy, 22, {
+            colors: ['#ffe066', p.palette.soulPrimary, '#ffffff'],
+            speedMax: 210,
+            shape: 'spark',
+            glow: true,
+          });
+        });
+        if (state.inSecretRoom && level.secretRoom) {
+          state.camera.x = Math.max(level.secretRoom.minX - 100, level.secretRoom.minX - (CANVAS_W - (level.secretRoom.maxX - level.secretRoom.minX)) * 0.5);
+          p1.setBanner(`✨ SECRET BURROW: ${level.secretRoom.title}! Grab the Hidden Treasures!`, 4.0);
+        } else {
+          state.camera.x = Math.max(0, Math.min(level.length - CANVAS_W, b.destX - CANVAS_W * 0.35));
+          p1.setBanner('✨ Emerged Back Into the Garden!', 2.5);
+        }
+        break;
+      }
+    }
+  }
+
+  // If ALL active players became Soul Orbs -> respawn together at latest checkpoint & ease difficulty smoothly!
   if (activePlayers.length > 0 && activePlayers.every((p) => p.isSoul)) {
     difficulty.onPlayerDeath(true);
+    state.inSecretRoom = false;
     const activatedCps = level.checkpoints.filter((cp) => cp.activated);
     const respawn = activatedCps.length > 0
       ? activatedCps[activatedCps.length - 1]
@@ -650,38 +707,42 @@ function updatePlaying(dt) {
     particles.addText(respawn.x, respawn.y - 95, 'SOULS RETURNED TO CHECKPOINT', '#62f5ff', 1.05);
   }
 
-  // Co-op Screen-Blocking Camera Tether:
-  // Never push or kill the trailing player off-screen! Block the faster player at the right screen edge until partner catches up.
+  // Co-op Screen-Blocking Camera Tether (works cleanly in both Main World & Secret Bonus Chamber!)
   const living = activePlayers.filter((p) => !p.isSoul);
   const targets = living.length > 0 ? living : activePlayers;
   const minX = Math.min(...targets.map((p) => p.x));
   const maxX = Math.max(...targets.map((p) => p.x + p.w));
   const midX = (minX + maxX) * 0.5;
 
-  let desiredCamX = midX - CANVAS_W * 0.45;
-  // Never scroll past the slower player (keep generous left margin so they are never crushed or pushed off!)
-  if (living.length > 1) {
-    const maxSafeCamForTrailer = minX - 90;
-    desiredCamX = Math.min(desiredCamX, maxSafeCamForTrailer);
-  }
-  const targetCamX = Math.max(0, Math.min(level.length - CANVAS_W, desiredCamX));
-  state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 7.0);
+  if (state.inSecretRoom && level.secretRoom) {
+    const roomW = level.secretRoom.maxX - level.secretRoom.minX;
+    const targetCamX = level.secretRoom.minX - Math.max(0, (CANVAS_W - roomW) * 0.5);
+    state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 8.0);
+    state.screenBlocked = false;
+  } else {
+    let desiredCamX = midX - CANVAS_W * 0.45;
+    if (living.length > 1) {
+      const maxSafeCamForTrailer = minX - 90;
+      desiredCamX = Math.min(desiredCamX, maxSafeCamForTrailer);
+    }
+    const targetCamX = Math.max(0, Math.min(level.length - CANVAS_W, desiredCamX));
+    state.camera.x += (targetCamX - state.camera.x) * Math.min(1, dt * 7.0);
 
-  // Block leading/trailing living players cleanly within the active screen bounds!
-  state.screenBlocked = false;
-  if (living.length > 1) {
-    const leftBound = state.camera.x + 18;
-    const rightBound = state.camera.x + CANVAS_W - 28;
-    for (const p of living) {
-      if (p.x < leftBound) {
-        p.x = leftBound;
-        if (p.vx < 0) p.vx = 0;
-      }
-      if (p.x + p.w > rightBound) {
-        p.x = rightBound - p.w;
-        if (p.vx > 0) p.vx = 0;
-        if (maxX - minX > CANVAS_W - 220) {
-          state.screenBlocked = true;
+    state.screenBlocked = false;
+    if (living.length > 1) {
+      const leftBound = state.camera.x + 18;
+      const rightBound = state.camera.x + CANVAS_W - 28;
+      for (const p of living) {
+        if (p.x < leftBound) {
+          p.x = leftBound;
+          if (p.vx < 0) p.vx = 0;
+        }
+        if (p.x + p.w > rightBound) {
+          p.x = rightBound - p.w;
+          if (p.vx > 0) p.vx = 0;
+          if (maxX - minX > CANVAS_W - 220) {
+            state.screenBlocked = true;
+          }
         }
       }
     }
