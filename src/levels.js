@@ -144,37 +144,54 @@ function enrichLevelArchitectureAndSecrets(level) {
       { x: 3060, y: G - 92, w: 240, h: 92, style }
     );
     level.platforms.push(
-      { x: 1650, y: G - 330, w: 150, h: 20, style },
-      { x: 3820, y: G - 355, w: 165, h: 20, style }
+      { x: 1650, y: G - 285, w: 150, h: 20, style },
+      { x: 3670, y: G - 195, w: 135, h: 20, style },
+      { x: 3820, y: G - 285, w: 165, h: 20, style }
     );
     level.foods.push(
-      makeFood(1725, G - 375, 'goldenDrop', 3),
+      makeFood(1725, G - 325, 'goldenDrop', 3),
       makeFood(3180, G - 132, 'goldenDrop', 3),
-      makeFood(3900, G - 395, 'goldenDrop', 3)
+      makeFood(3900, G - 325, 'goldenDrop', 3)
     );
   } else if (marshActs.has(id)) {
-    // Stepping-stone spring bounce chains with hidden treasures floating high above the apex!
+    // Stepping-stone spring bounce chains with hidden treasures right at the bounce apex!
     level.bouncers.push(
       { x: 1820, y: G - 34, w: 66, h: 34, power: 830, style: 'lotusPad', squash: 0 },
-      { x: 3260, y: G - 34, w: 66, h: 34, power: 840, style: 'lotusPad', squash: 0 }
+      { x: 3260, y: G - 34, w: 66, h: 34, power: 840, style: 'lotusPad', squash: 0 },
+      { x: 4445, y: G - 34, w: 66, h: 34, power: 830, style: 'lotusPad', squash: 0 }
     );
     level.foods.push(
-      makeFood(1853, G - 345, 'goldenDrop', 3),
-      makeFood(3293, G - 360, 'goldenDrop', 3),
-      makeFood(4480, G - 350, 'goldenDrop', 3)
+      makeFood(1853, G - 275, 'goldenDrop', 3),
+      makeFood(3293, G - 285, 'goldenDrop', 3),
+      makeFood(4478, G - 275, 'goldenDrop', 3)
+    );
+  } else if (id === 'snail') {
+    // Gentle Mossy Snail Terraces (comfortable <=85px vertical steps for non-flying Snail!)
+    level.platforms.push(
+      { x: 825, y: G - 190, w: 130, h: 20, style: 'leaf' },
+      { x: 950, y: G - 260, w: 155, h: 20, style: 'leaf' },
+      { x: 2820, y: G - 295, w: 165, h: 20, style: 'leaf' },
+      { x: 4215, y: G - 210, w: 135, h: 20, style: 'leaf' },
+      { x: 4335, y: G - 280, w: 160, h: 20, style: 'leaf' }
+    );
+    level.foods.push(
+      makeFood(1025, G - 300, 'goldenDrop', 3),
+      makeFood(2900, G - 335, 'goldenDrop', 3),
+      makeFood(4415, G - 320, 'goldenDrop', 3)
     );
   } else {
-    // Cozy Secret Canopy Alcoves (Butterfly, Ladybug, Snail)
+    // Cozy Secret Canopy Alcoves (Butterfly, Ladybug)
     const style = id === 'ladybug' ? 'roseLeaf' : 'leaf';
     level.platforms.push(
-      { x: 940, y: G - 315, w: 155, h: 20, style },
-      { x: 2820, y: G - 345, w: 165, h: 20, style },
-      { x: 4320, y: G - 355, w: 160, h: 20, style }
+      { x: 830, y: G - 215, w: 120, h: 20, style },
+      { x: 940, y: G - 295, w: 155, h: 20, style },
+      { x: 2820, y: G - 335, w: 165, h: 20, style },
+      { x: 4320, y: G - 345, w: 160, h: 20, style }
     );
     level.foods.push(
-      makeFood(1015, G - 360, 'goldenDrop', 3),
-      makeFood(2900, G - 390, 'goldenDrop', 3),
-      makeFood(4400, G - 400, 'goldenDrop', 3)
+      makeFood(1015, G - 335, 'goldenDrop', 3),
+      makeFood(2900, G - 375, 'goldenDrop', 3),
+      makeFood(4400, G - 385, 'goldenDrop', 3)
     );
   }
 
@@ -213,13 +230,13 @@ function enrichLevelArchitectureAndSecrets(level) {
     style: burrowMeta.style,
   };
 
-  // Secret chamber solid floor + walls + bonus platforms & bouncers
+  // Secret chamber solid floor + walls + bonus platforms & bouncers (reachable by all bugs incl. Snail!)
   level.solids.push({ x: roomMinX - 40, y: G, w: roomW + 80, h: 160, style: chamberStyle });
   const pStyle = level.platforms[0]?.style || 'leaf';
   level.platforms.push(
-    { x: roomMinX + 190, y: G - 115, w: 200, h: 20, style: pStyle },
-    { x: roomMinX + 450, y: G - 210, w: 230, h: 20, style: pStyle },
-    { x: roomMinX + 730, y: G - 115, w: 190, h: 20, style: pStyle }
+    { x: roomMinX + 190, y: G - 98, w: 200, h: 20, style: pStyle },
+    { x: roomMinX + 450, y: G - 188, w: 230, h: 20, style: pStyle },
+    { x: roomMinX + 730, y: G - 98, w: 190, h: 20, style: pStyle }
   );
   level.bouncers.push(
     { x: roomMinX + 110, y: G - 34, w: 64, h: 34, power: 760, style: 'mushroom', squash: 0 },
@@ -228,13 +245,13 @@ function enrichLevelArchitectureAndSecrets(level) {
 
   // Rich stash of hidden +3 pt Golden Treasures + Heart + Secret Blossom inside!
   level.foods.push(
-    makeFood(roomMinX + 240, G - 160, 'goldenDrop', 3),
-    makeFood(roomMinX + 330, G - 160, 'goldenDrop', 3),
-    makeFood(roomMinX + 510, G - 260, 'goldenDrop', 3),
-    makeFood(roomMinX + 565, G - 285, 'goldenDrop', 3),
-    makeFood(roomMinX + 620, G - 260, 'goldenDrop', 3),
-    makeFood(roomMinX + 820, G - 160, 'goldenDrop', 3),
-    makeFood(roomMinX + 565, G - 350, 'heart', 1)
+    makeFood(roomMinX + 240, G - 142, 'goldenDrop', 3),
+    makeFood(roomMinX + 330, G - 142, 'goldenDrop', 3),
+    makeFood(roomMinX + 510, G - 235, 'goldenDrop', 3),
+    makeFood(roomMinX + 565, G - 258, 'goldenDrop', 3),
+    makeFood(roomMinX + 620, G - 235, 'goldenDrop', 3),
+    makeFood(roomMinX + 820, G - 142, 'goldenDrop', 3),
+    makeFood(roomMinX + 565, G - 305, 'heart', 1)
   );
   level.flowers.push(makeFlower(roomMinX + 565, G, '#ffe066'));
 
